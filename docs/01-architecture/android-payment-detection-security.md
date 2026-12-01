@@ -143,7 +143,10 @@ Android Keystore key. Email and authentication tokens are not accepted.
 
 `PaymentDetectionPrivacyStore` records a purge journal before closing and
 deleting the candidate database and native preferences. An interrupted purge is
-retried on plugin load and on the next owner registration. Registering a
+retried on plugin load and on the next owner registration. While a purge journal exists,
+owner-dependent access fails closed even when a listener or worker starts
+before the UI. Invalid journal values also fail closed; this guard does not
+make the current storage implementation safe for concurrent multi-process access. Registering a
 different owner purges the previous namespace before installing the new owner
 boundary.
 
