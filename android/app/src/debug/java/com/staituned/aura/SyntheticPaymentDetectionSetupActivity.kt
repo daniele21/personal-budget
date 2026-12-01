@@ -78,6 +78,7 @@ class SyntheticPaymentDetectionSetupActivity : Activity() {
                 )
             }",
             "accepted=${PaymentDetectionListenerRuntime.acceptedEnvelopeCount()}",
+            "selectedCallbacks=${PaymentDetectionListenerRuntime.diagnosticsSnapshot().selectedCallbacks}",
             "exact=${
                 PaymentDetectionListenerRuntime.detectedCount(PaymentMatchTier.EXACT)
             }",
