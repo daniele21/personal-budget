@@ -276,6 +276,22 @@ describe('Android security configuration', () => {
     expect(debugSourceManifest).toContain('android:exported="true"');
   });
 
+  it('keeps the synthetic IPC probe private and out of release sources', () => {
+    const mainManifest = readProjectFile('android/app/src/main/AndroidManifest.xml');
+    const debugManifest = readProjectFile('android/app/src/debug/AndroidManifest.xml');
+    const probe = readProjectFile(
+      'android/app/src/debug/java/com/staituned/aura/paymentdetection/ipc/PaymentDetectorIpcProbeProvider.kt',
+    );
+    expect(mainManifest).not.toContain('PaymentDetectorIpcProbeProvider');
+    expect(debugManifest).toMatch(
+      /<provider\s+android:name="\.paymentdetection\.ipc\.PaymentDetectorIpcProbeProvider"[\s\S]*?android:exported="false"\s+android:grantUriPermissions="false"\s+android:process=":payment_detector_ipc_probe"\s*\/>/,
+    );
+    expect(probe).toContain('Binder.getCallingUid() != Process.myUid()');
+    expect(probe).toContain('private const val NAMESPACE = "payment_detector_ipc_probe"');
+    expect(probe).not.toContain('NativePurgeReason.TOTAL_DELETION');
+    expect(probe).not.toMatch(/PaymentCandidateRepository|NotificationListenerService|com\.getcapacitor/);
+  });
+
   it('keeps listener recovery verification emulator-only and redacted', () => {
     const packageManifest = JSON.parse(readProjectFile('package.json')) as {
       scripts: Record<string, string>;
