@@ -3,6 +3,8 @@ package com.staituned.aura.paymentdetection.security
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.staituned.aura.paymentdetection.data.NativePurgeReason
 import com.staituned.aura.paymentdetection.data.PaymentDetectionPrivacyStore
+import com.staituned.aura.paymentdetection.data.PaymentDetectionSettingsStore
+import com.staituned.aura.paymentdetection.data.SupportedPaymentAppCatalog
 import androidx.test.platform.app.InstrumentationRegistry
 import java.nio.charset.StandardCharsets
 import org.junit.Assert.assertArrayEquals
@@ -136,6 +138,46 @@ class PaymentDetectionSecurityInstrumentedTest {
         assertNotEquals(token, otherReservation)
         assertTrue(factory.matches(token, factory.hash(token)))
         assertFalse(factory.matches(otherReservation, factory.hash(token)))
+    }
+
+    @Test
+    fun interruptedPurgeBlocksColdDetectorBeforeUiRecovery() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val namespace = "payment_detection_interrupted_purge_test"
+        val store = PaymentDetectionPrivacyStore(context = context, namespace = namespace)
+        val packageName = SupportedPaymentAppCatalog.packageNames().first()
+        store.purge(NativePurgeReason.LOCAL_RESET)
+        try {
+            store.registerOwner("firebase-user-a")
+            val settings = PaymentDetectionSettingsStore(context, store, namespace)
+            settings.updateSettings(true, setOf(packageName))
+            assertTrue(settings.isProcessingAllowed(packageName))
+
+            // Persist precisely the journal that would survive death before
+            // completePurge; do not start an Activity or use real notifications.
+            val journal = context.getSharedPreferences(
+                "aura_${namespace}_private",
+                android.content.Context.MODE_PRIVATE,
+            )
+            assertTrue(journal.edit().putString("purge_in_progress", "logout").commit())
+            val coldStore = PaymentDetectionPrivacyStore(
+                context = context,
+                namespace = namespace,
+            )
+            val coldSettings = PaymentDetectionSettingsStore(context, coldStore, namespace)
+            assertFalse(coldStore.hasActiveOwner())
+            assertFalse(coldSettings.isProcessingAllowed(packageName))
+            assertTrue(runCatching { coldStore.requireActiveOwnerHash() }.isFailure)
+            assertTrue(runCatching { coldSettings.getSettings() }.isFailure)
+
+            coldStore.recoverInterruptedPurge()
+            assertFalse(coldStore.hasActiveOwner())
+            assertTrue(coldStore.registerOwner("firebase-user-b"))
+            val freshSettings = PaymentDetectionSettingsStore(context, coldStore, namespace)
+            assertFalse(freshSettings.isProcessingAllowed(packageName))
+        } finally {
+            store.purge(NativePurgeReason.LOCAL_RESET)
+        }
     }
 
     @Test

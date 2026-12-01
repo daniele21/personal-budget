@@ -36,9 +36,13 @@ internal class PaymentDetectionPrivacyStore(
 
     @Synchronized
     fun recoverInterruptedPurge() {
-        val reason = NativePurgeReason.fromBridgeValue(
-            preferences.getString(PURGE_JOURNAL_KEY, null),
-        ) ?: return
+        val state = preferences.all
+        if (!state.containsKey(PURGE_JOURNAL_KEY)) return
+        val reason = checkNotNull(
+            NativePurgeReason.fromBridgeValue(state[PURGE_JOURNAL_KEY] as? String),
+        ) {
+            "Invalid native purge journal."
+        }
         completePurge(reason)
     }
 
@@ -84,12 +88,21 @@ internal class PaymentDetectionPrivacyStore(
     }
 
     internal fun hasActiveOwner(): Boolean =
-        preferences.contains(ACTIVE_OWNER_KEY)
+        activeOwnerHash() != null
 
     internal fun requireActiveOwnerHash(): String =
-        checkNotNull(preferences.getString(ACTIVE_OWNER_KEY, null)) {
+        checkNotNull(activeOwnerHash()) {
             "No active native owner."
         }
+
+    // A cold listener/worker can start before the Capacitor plugin has
+    // recovered an interrupted purge. Read both fields from one snapshot;
+    // a journal of any value blocks new owner-dependent work.
+    private fun activeOwnerHash(): String? {
+        val state = preferences.all
+        if (state.containsKey(PURGE_JOURNAL_KEY)) return null
+        return state[ACTIVE_OWNER_KEY] as? String
+    }
 
     private fun completePurge(reason: NativePurgeReason) {
         PaymentCandidateDatabaseProvider.closeAndDelete(
