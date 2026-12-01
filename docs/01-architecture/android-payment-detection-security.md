@@ -159,7 +159,9 @@ deleting the candidate database and native preferences. An interrupted purge is
 retried on plugin load and on the next owner registration. While a purge journal exists,
 owner-dependent access fails closed even when a listener or worker starts
 before the UI. Invalid journal values also fail closed; this guard does not
-make the current storage implementation safe for concurrent multi-process access. Registering a
+make the current storage implementation safe for concurrent multi-process access.
+Long-lived settings stores resolve the current preferences instance on every
+operation rather than retaining a deleted instance across owner purge. Registering a
 different owner purges the previous namespace before installing the new owner
 boundary.
 

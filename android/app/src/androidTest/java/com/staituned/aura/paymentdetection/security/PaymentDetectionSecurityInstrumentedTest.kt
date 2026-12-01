@@ -175,6 +175,14 @@ class PaymentDetectionSecurityInstrumentedTest {
             assertTrue(coldStore.registerOwner("firebase-user-b"))
             val freshSettings = PaymentDetectionSettingsStore(context, coldStore, namespace)
             assertFalse(freshSettings.isProcessingAllowed(packageName))
+            // The old listener/controller store instances must not retain
+            // the prior owner's opt-in, selection or recovery window.
+            for (existingSettings in listOf(settings, coldSettings)) {
+                assertFalse(existingSettings.isProcessingAllowed(packageName))
+                assertFalse(existingSettings.getSettings().requestedEnabled)
+                assertTrue(existingSettings.getSettings().selectedPackages.isEmpty())
+                assertEquals(null, existingSettings.recoveryWindowStartedAt())
+            }
         } finally {
             store.purge(NativePurgeReason.LOCAL_RESET)
         }
