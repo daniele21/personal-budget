@@ -2,6 +2,7 @@ package com.staituned.aura.paymentdetection.ipc
 
 import android.content.ContentProviderClient
 import android.os.Bundle
+import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -59,7 +60,11 @@ class PaymentDetectorIpcProbeInstrumentedTest {
         // Never signal a process on a physical handset.
         val qemu = InstrumentationRegistry.getInstrumentation().uiAutomation
             .executeShellCommand("getprop ro.kernel.qemu")
-            .use { fd -> java.io.FileInputStream(fd.fileDescriptor).bufferedReader().use { it.readText().trim() } }
+            .let { fd ->
+                ParcelFileDescriptor.AutoCloseInputStream(fd).bufferedReader().use {
+                    it.readText().trim()
+                }
+            }
         assertEquals("1", qemu)
 
         try {
