@@ -135,6 +135,19 @@ listener access. Aura exposes whether that channel is blocked and can open the
 channel-specific Android settings. Blocking the Aura channel does not disable
 candidate detection or weaken storage/bridge controls.
 
+## Native command boundary
+
+The Capacitor payment plugin validates and maps bridge requests. Its native
+commands are delegated to `PaymentDetectionNativeController`, which uses
+application context and owns the UI-facing calls to owner registration, purge,
+settings, recovery, candidate operations and status snapshots. This does not
+move the listener, workers, receiver, or storage into another process.
+The event bus and listener runtime remain process-local. A future process
+split must move all storage owners together, replace local calls/events with
+a private bounded IPC contract, and keep the same owner/opt-in and purge
+semantics. No new permission, exported component or bridge payload is
+introduced by the controller extraction.
+
 ## Owner Isolation And Purge
 
 The Firebase UID is never stored directly in native payment-detection storage.

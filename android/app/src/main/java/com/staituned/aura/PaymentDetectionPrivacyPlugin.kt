@@ -1,7 +1,6 @@
 package com.staituned.aura
 
 import android.Manifest
-import android.content.pm.PackageManager
 import com.getcapacitor.JSArray
 import com.getcapacitor.JSObject
 import com.getcapacitor.PermissionState
@@ -16,22 +15,12 @@ import com.staituned.aura.paymentdetection.data.CandidateNotFoundException
 import com.staituned.aura.paymentdetection.data.CandidatePayloadUnavailableException
 import com.staituned.aura.paymentdetection.data.CandidateStateException
 import com.staituned.aura.paymentdetection.data.CandidateTokenException
-import com.staituned.aura.paymentdetection.data.PaymentCandidateRepository
-import com.staituned.aura.paymentdetection.data.PaymentDetectionPrivacyStore
 import com.staituned.aura.paymentdetection.data.PaymentDetectionSettings
-import com.staituned.aura.paymentdetection.data.PaymentDetectionSettingsStore
-import com.staituned.aura.paymentdetection.data.SupportedPaymentAppCatalog
 import com.staituned.aura.paymentdetection.bridge.PaymentDetectionBridgeMapper
 import com.staituned.aura.paymentdetection.bridge.PaymentDetectionBridgeValidator
 import com.staituned.aura.paymentdetection.events.PaymentCandidateChange
-import com.staituned.aura.paymentdetection.events.PaymentCandidateChangeReason
 import com.staituned.aura.paymentdetection.events.PaymentCandidateEventBus
-import com.staituned.aura.paymentdetection.listener.AppProcessLifecycleDiagnostics
-import com.staituned.aura.paymentdetection.listener.NotificationAccessController
-import com.staituned.aura.paymentdetection.listener.PaymentDetectionListenerRuntime
-import com.staituned.aura.paymentdetection.notification.PaymentCandidateNotifier
-import com.staituned.aura.paymentdetection.service.PaymentListenerRecoveryCoordinator
-import com.staituned.aura.paymentdetection.service.PaymentListenerRecoveryScheduler
+import com.staituned.aura.paymentdetection.service.PaymentDetectionNativeController
 
 @CapacitorPlugin(
     name = "PaymentDetection",
@@ -43,11 +32,7 @@ import com.staituned.aura.paymentdetection.service.PaymentListenerRecoverySchedu
     ],
 )
 class PaymentDetectionPrivacyPlugin : Plugin() {
-    private lateinit var privacyStore: PaymentDetectionPrivacyStore
-    private lateinit var settingsStore: PaymentDetectionSettingsStore
-    private lateinit var accessController: NotificationAccessController
-    private lateinit var candidateRepository: PaymentCandidateRepository
-    private lateinit var candidateNotifier: PaymentCandidateNotifier
+    private lateinit var native: PaymentDetectionNativeController
     private val bridgeMapper = PaymentDetectionBridgeMapper()
     private val candidateChangeListener: (PaymentCandidateChange) -> Unit = { change ->
         notifyListeners(
@@ -61,18 +46,9 @@ class PaymentDetectionPrivacyPlugin : Plugin() {
 
     override fun load() {
         super.load()
-        privacyStore = PaymentDetectionPrivacyStore(context)
-        settingsStore = PaymentDetectionSettingsStore(context, privacyStore)
-        accessController = NotificationAccessController(context)
-        accessController.synchronizeComponentLifecycle()
-        candidateRepository = PaymentCandidateRepository(context, privacyStore)
-        candidateNotifier = PaymentCandidateNotifier(context)
+        native = PaymentDetectionNativeController(context)
+        native.initialize()
         PaymentCandidateEventBus.addListener(candidateChangeListener)
-        try {
-            privacyStore.recoverInterruptedPurge()
-        } catch (_: RuntimeException) {
-            // Fail closed: owner-dependent methods reject until purge recovers.
-        }
     }
 
     override fun handleOnDestroy() {
@@ -88,13 +64,7 @@ class PaymentDetectionPrivacyPlugin : Plugin() {
             return
         }
         try {
-            val ownerChanged = privacyStore.registerOwner(firebaseUid) {
-                candidateNotifier.cancelAll()
-            }
-            if (ownerChanged) {
-                PaymentDetectionListenerRuntime.resetDiagnostics()
-            }
-            PaymentListenerRecoveryScheduler.sync(context)
+            native.registerOwner(firebaseUid)
             call.resolve()
         } catch (_: Exception) {
             call.reject(
@@ -112,10 +82,7 @@ class PaymentDetectionPrivacyPlugin : Plugin() {
             return
         }
         try {
-            candidateNotifier.cancelAll()
-            privacyStore.purge(reason)
-            PaymentDetectionListenerRuntime.resetDiagnostics()
-            PaymentListenerRecoveryScheduler.cancel(context)
+            native.purge(reason)
             call.resolve()
         } catch (_: Exception) {
             call.reject("Unable to clear secure native storage.", "PURGE_FAILED")
@@ -135,7 +102,7 @@ class PaymentDetectionPrivacyPlugin : Plugin() {
     @PluginMethod
     fun getSettings(call: PluginCall) {
         try {
-            call.resolve(settingsJson(settingsStore.getSettings()))
+            call.resolve(settingsJson(native.getSettings()))
         } catch (_: Exception) {
             call.reject("No active secure owner.", "OWNER_REQUIRED")
         }
@@ -144,9 +111,7 @@ class PaymentDetectionPrivacyPlugin : Plugin() {
     @PluginMethod
     fun getStatus(call: PluginCall) {
         try {
-            val settings = settingsStore.getSettings()
-            recoverNotificationListenerIfNeeded(settings)
-            call.resolve(statusJson(settings))
+            call.resolve(statusJson(native.getStatusSettings()))
         } catch (_: Exception) {
             call.reject("No active secure owner.", "OWNER_REQUIRED")
         }
@@ -154,7 +119,7 @@ class PaymentDetectionPrivacyPlugin : Plugin() {
 
     @PluginMethod
     fun listSupportedApps(call: PluginCall) {
-        val apps = SupportedPaymentAppCatalog.supportedApps(context).map { availability ->
+        val apps = native.listSupportedApps().map { availability ->
             val app = availability.app
             JSObject().apply {
                 put("id", app.id)
@@ -177,17 +142,7 @@ class PaymentDetectionPrivacyPlugin : Plugin() {
         }
         try {
             val selectedPackages = selectedArray.toList<String>().toSet()
-            val settings = settingsStore.updateSettings(
-                requestedEnabled = requestedEnabled,
-                selectedPackages = selectedPackages,
-            )
-            if (settings.requestedEnabled) {
-                PaymentListenerRecoveryScheduler.sync(context)
-                recoverNotificationListenerIfNeeded(settings)
-            } else {
-                PaymentListenerRecoveryScheduler.cancel(context)
-                candidateNotifier.cancelAll()
-            }
+            val settings = native.updateSettings(requestedEnabled, selectedPackages)
             call.resolve(statusJson(settings))
         } catch (_: Exception) {
             call.reject("Unable to update payment-detection settings.", "SETTINGS_REJECTED")
@@ -196,7 +151,7 @@ class PaymentDetectionPrivacyPlugin : Plugin() {
 
     @PluginMethod
     fun openNotificationAccessSettings(call: PluginCall) {
-        if (accessController.openSettings()) {
+        if (native.openNotificationAccessSettings()) {
             call.resolve()
         } else {
             call.reject("Notification access settings unavailable.", "SETTINGS_UNAVAILABLE")
@@ -206,9 +161,8 @@ class PaymentDetectionPrivacyPlugin : Plugin() {
     @PluginMethod
     fun repairNotificationListener(call: PluginCall) {
         try {
-            val access = accessController.state()
-            if (!access.currentGranted) {
-                if (accessController.openSettings()) {
+            if (!native.hasCurrentGrant()) {
+                if (native.openNotificationAccessSettings()) {
                     call.resolve(notificationAccessJson())
                 } else {
                     call.reject(
@@ -219,11 +173,10 @@ class PaymentDetectionPrivacyPlugin : Plugin() {
                 return
             }
 
-            if (!accessController.repairListenerIfGranted()) {
+            if (!native.repairNotificationListener()) {
                 call.reject("Notification listener repair failed.", "LISTENER_REPAIR_FAILED")
                 return
             }
-            PaymentListenerRecoveryScheduler.runSoon(context)
             call.resolve(notificationAccessJson())
         } catch (_: Exception) {
             call.reject("Notification listener repair failed.", "LISTENER_REPAIR_FAILED")
@@ -232,7 +185,7 @@ class PaymentDetectionPrivacyPlugin : Plugin() {
 
     @PluginMethod
     fun openPaymentAlertSettings(call: PluginCall) {
-        if (candidateNotifier.openCandidateAlertSettings()) {
+        if (native.openPaymentAlertSettings()) {
             call.resolve()
         } else {
             call.reject("Payment alert settings unavailable.", "SETTINGS_UNAVAILABLE")
@@ -267,7 +220,7 @@ class PaymentDetectionPrivacyPlugin : Plugin() {
         resolveCandidateCall(call) {
             JSObject().put(
                 "candidates",
-                JSArray(candidateRepository.listPending().map(bridgeMapper::candidate)),
+                JSArray(native.listCandidates().map(bridgeMapper::candidate)),
             )
         }
     }
@@ -278,7 +231,7 @@ class PaymentDetectionPrivacyPlugin : Plugin() {
             val candidateId = PaymentDetectionBridgeValidator.requireCandidateId(
                 call.getString("candidateId"),
             )
-            bridgeMapper.candidate(candidateRepository.get(candidateId))
+            bridgeMapper.candidate(native.getCandidate(candidateId))
         }
     }
 
@@ -288,14 +241,7 @@ class PaymentDetectionPrivacyPlugin : Plugin() {
             val candidateId = PaymentDetectionBridgeValidator.requireCandidateId(
                 call.getString("candidateId"),
             )
-            candidateRepository.ignore(candidateId)
-            candidateNotifier.cancel(candidateId)
-            PaymentCandidateEventBus.publish(
-                PaymentCandidateChange(
-                    PaymentCandidateChangeReason.IGNORED,
-                    candidateId,
-                ),
-            )
+            native.ignoreCandidate(candidateId)
             JSObject()
         }
     }
@@ -307,7 +253,7 @@ class PaymentDetectionPrivacyPlugin : Plugin() {
                 call.getString("candidateId"),
             )
             bridgeMapper.reservation(
-                candidateRepository.beginAcceptance(candidateId),
+                native.beginAcceptance(candidateId),
             )
         }
     }
@@ -323,18 +269,7 @@ class PaymentDetectionPrivacyPlugin : Plugin() {
                     call.getString("acceptanceToken"),
                 )
             val edited = requireNotNull(call.getBoolean("edited"))
-            candidateRepository.completeAcceptance(
-                candidateId = candidateId,
-                acceptanceToken = acceptanceToken,
-                edited = edited,
-            )
-            candidateNotifier.cancel(candidateId)
-            PaymentCandidateEventBus.publish(
-                PaymentCandidateChange(
-                    PaymentCandidateChangeReason.DELETED,
-                    candidateId,
-                ),
-            )
+            native.completeAcceptance(candidateId, acceptanceToken, edited)
             JSObject()
         }
     }
@@ -346,26 +281,7 @@ class PaymentDetectionPrivacyPlugin : Plugin() {
                 PaymentDetectionBridgeValidator.requireTransactionIds(
                     call.getArray("persistedTransactionIds"),
                 )
-            val recovery = candidateRepository.recoverAccepting(
-                persistedTransactionIds,
-            )
-            recovery.completedCandidateIds.forEach { candidateId ->
-                candidateNotifier.cancel(candidateId)
-                PaymentCandidateEventBus.publish(
-                    PaymentCandidateChange(
-                        PaymentCandidateChangeReason.DELETED,
-                        candidateId,
-                    ),
-                )
-            }
-            recovery.returnedToPendingCandidateIds.forEach { candidateId ->
-                PaymentCandidateEventBus.publish(
-                    PaymentCandidateChange(
-                        PaymentCandidateChangeReason.UPDATED,
-                        candidateId,
-                    ),
-                )
-            }
+            val recovery = native.recoverAcceptance(persistedTransactionIds)
             bridgeMapper.recovery(recovery)
         }
     }
@@ -373,55 +289,29 @@ class PaymentDetectionPrivacyPlugin : Plugin() {
     @PluginMethod
     fun deleteAllCandidates(call: PluginCall) {
         resolveCandidateCall(call) {
-            val deletedCount = candidateRepository.deleteAllForOwner()
-            candidateNotifier.cancelAll()
-            PaymentCandidateEventBus.publish(
-                PaymentCandidateChange(
-                    PaymentCandidateChangeReason.DELETED,
-                    null,
-                ),
-            )
+            val deletedCount = native.deleteAllCandidates()
             JSObject().put("deletedCount", deletedCount)
         }
     }
 
-    private fun recoverNotificationListenerIfNeeded(
-        settings: PaymentDetectionSettings,
-    ) {
-        if (!settings.requestedEnabled) return
-        PaymentListenerRecoveryCoordinator(context).recoverNow()
-        PaymentListenerRecoveryScheduler.sync(context)
+    private fun notificationAccessJson(): JSObject =
+        JSObject().apply { putNotificationAccess() }
+
+    private fun JSObject.putNotificationAccess() {
+        val access = native.accessSnapshot()
+        put("osPermissionGranted", access.osPermissionGranted)
+        put("androidFrameworkV2Approved", access.androidFrameworkV2Approved)
+        put("androidV2ComponentEnabled", access.androidV2ComponentEnabled)
+        put("androidBackgroundRestricted", access.androidBackgroundRestricted)
+        put("listenerConnected", access.listenerConnected)
+        put("listenerAccessUpgradeRequired", access.listenerAccessUpgradeRequired)
+        put("auraNotificationPermissionGranted", access.auraNotificationPermissionGranted)
+        put("candidateNotificationsEnabled", access.candidateNotificationsEnabled)
     }
 
-    private fun notificationAccessJson(): JSObject =
-        JSObject().apply {
-            put("osPermissionGranted", accessController.isGranted())
-            val systemEvidence = accessController.systemEvidence()
-            put("androidFrameworkV2Approved", systemEvidence.frameworkV2Approved)
-            put("androidV2ComponentEnabled", systemEvidence.v2ComponentEnabled)
-            put("androidBackgroundRestricted", systemEvidence.backgroundRestricted)
-            put(
-                "listenerConnected",
-                accessController.isEffectiveListenerConnected(),
-            )
-            put(
-                "listenerAccessUpgradeRequired",
-                accessController.migrationRequired(),
-            )
-            put(
-                "auraNotificationPermissionGranted",
-                context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
-                    PackageManager.PERMISSION_GRANTED,
-            )
-            put(
-                "candidateNotificationsEnabled",
-                candidateNotifier.areCandidateAlertsEnabled(),
-            )
-        }
-
     private fun diagnosticsJson(): JSObject {
-        val snapshot = PaymentDetectionListenerRuntime.diagnosticsSnapshot()
-        val process = AppProcessLifecycleDiagnostics.read(context)
+        val snapshot = native.diagnostics()
+        val process = native.processEvidence()
         return JSObject().apply {
             put("currentProcessAge", process.currentProcessAge)
             put("previousProcessExitReason", process.previousProcessExitReason)
@@ -471,28 +361,7 @@ class PaymentDetectionPrivacyPlugin : Plugin() {
         settingsJson(settings).apply {
             put("supported", true)
             put("diagnostics", diagnosticsJson())
-            put("osPermissionGranted", accessController.isGranted())
-            val systemEvidence = accessController.systemEvidence()
-            put("androidFrameworkV2Approved", systemEvidence.frameworkV2Approved)
-            put("androidV2ComponentEnabled", systemEvidence.v2ComponentEnabled)
-            put("androidBackgroundRestricted", systemEvidence.backgroundRestricted)
-            put(
-                "listenerConnected",
-                accessController.isEffectiveListenerConnected(),
-            )
-            put(
-                "listenerAccessUpgradeRequired",
-                accessController.migrationRequired(),
-            )
-            put(
-                "auraNotificationPermissionGranted",
-                context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
-                    PackageManager.PERMISSION_GRANTED,
-            )
-            put(
-                "candidateNotificationsEnabled",
-                candidateNotifier.areCandidateAlertsEnabled(),
-            )
+            putNotificationAccess()
         }
 
     private inline fun resolveCandidateCall(
