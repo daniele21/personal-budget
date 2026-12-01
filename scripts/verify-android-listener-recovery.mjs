@@ -169,6 +169,34 @@ async function waitForListenerNotLive(label, attempts = 60) {
   throw new Error(`${label} did not complete.`);
 }
 
+function auraProcessPid() {
+  const pid = tryAdb(['shell', 'pidof', auraPackage]).trim();
+  return /^\d+$/.test(pid) ? pid : null;
+}
+
+async function recreateAuraProcess() {
+  const previousPid = auraProcessPid();
+  if (!previousPid) {
+    throw new Error('Expected a running Aura process before process-death test.');
+  }
+  runAdb(['shell', 'am', 'kill', auraPackage], { quiet: true });
+  await delay(2000);
+  // am kill is best-effort and may leave a bound service alive. Only the
+  // dedicated debug emulator may use a same-UID signal as a fallback.
+  if (auraProcessPid() === previousPid) {
+    runAdb(['shell', 'run-as', auraPackage, 'kill', '-9', previousPid], {
+      quiet: true,
+    });
+  }
+
+  for (let attempt = 0; attempt < 120; attempt += 1) {
+    const pid = auraProcessPid();
+    if (pid && pid !== previousPid && isListenerLive()) return pid;
+    await delay(500);
+  }
+  throw new Error('Aura did not recreate and rebind without an Activity launch.');
+}
+
 async function waitForBoot() {
   runAdb(['wait-for-device'], { quiet: true });
   for (let attempt = 0; attempt < 120; attempt += 1) {
@@ -266,17 +294,26 @@ async function main() {
     );
     console.log('Missed active payment reconciliation: PASS');
 
-    runAdb(['shell', 'am', 'kill', auraPackage], { quiet: true });
-    await delay(2000);
+    const recreatedPid = await recreateAuraProcess();
+    // Do not open the probe Activity before observing a new PID and a live
+    // framework binding. Post from the external source first.
     postSyntheticNotification();
-    await delay(1500);
+    await delay(3000);
+    if (auraProcessPid() !== recreatedPid || !isListenerLive()) {
+      throw new Error('Recreated Aura listener did not remain live.');
+    }
     const afterProcessRecreation = readProbe();
-    if (Number(afterProcessRecreation.exact) < 1) {
+    if (
+      auraProcessPid() !== recreatedPid ||
+      afterProcessRecreation.currentConnected !== 'true' ||
+      !(Number(afterProcessRecreation.selectedCallbacks) >= 1) ||
+      !(Number(afterProcessRecreation.exact) >= 1)
+    ) {
       throw new Error(
-        'Detection after process recreation failed before Aura UI restart.',
+        'Fresh process did not observe a selected posted callback and exact match.',
       );
     }
-    console.log('Process recreation and background listener rebind: PASS');
+    console.log('Verified process recreation, background rebind and posted callback: PASS');
 
     runAdb(['reboot'], { quiet: true });
     await waitForBoot();
