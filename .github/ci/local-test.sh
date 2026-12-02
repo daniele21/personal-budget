@@ -106,8 +106,9 @@ npx --no-install playwright install chromium webkit
 npm run test:e2e
 echo 'AURA_MAC_GATE browser_e2e PASS'
 
-export ANDROID_HOME="$(bash .github/ci/bootstrap-android-sdk.sh)"
-export ANDROID_SDK_ROOT="$ANDROID_HOME"
+sdk="$(bash .github/ci/bootstrap-android-sdk.sh)"
+[[ -d "$sdk/platforms/android-36" && -d "$sdk/build-tools/36.0.0" ]] || exit 2
+export ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk"
 # Only ephemeral signing material; never a Play-uploadable build.
 export AURA_ANDROID_UPLOAD_STORE_FILE="$scratch/aura-ci.jks"
 export AURA_ANDROID_UPLOAD_STORE_PASSWORD=ci-release-password
