@@ -295,8 +295,19 @@ describe('Android security configuration', () => {
       /<provider\s+android:name="\.paymentdetection\.ipc\.PaymentDetectorIpcProbeProvider"[\s\S]*?android:exported="false"\s+android:grantUriPermissions="false"\s+android:process=":payment_detector_ipc_probe"\s*\/>/,
     );
     expect(probe).toContain('Binder.getCallingUid() != Process.myUid()');
-    expect(probe).toContain('private const val NAMESPACE = "payment_detector_ipc_probe"');
+    expect(probe).toContain('private const val NAMESPACE = PaymentDetectorIsolatedProbeState.NAMESPACE');
     expect(probe).not.toContain('NativePurgeReason.TOTAL_DELETION');
+    const isolated = readProjectFile(
+      'android/app/src/debug/java/com/staituned/aura/paymentdetection/ipc/PaymentDetectorIsolatedListenerProbe.kt',
+    );
+    expect(mainManifest).not.toContain('PaymentDetectorIsolatedListenerProbe');
+    expect(debugManifest).toMatch(
+      /<service\s+android:name="\.paymentdetection\.ipc\.PaymentDetectorIsolatedListenerProbe"[\s\S]*?android:exported="false"\s+android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"\s+android:process=":payment_detector_ipc_probe"/,
+    );
+    expect(isolated).toContain('source == PaymentDetectorIsolatedProbeState.SYNTHETIC_SOURCE');
+    expect(isolated).toContain('const val NAMESPACE = "payment_detector_ipc_probe"');
+    expect(isolated).toContain('databaseName = owner.candidateDatabaseName');
+    expect(isolated).not.toContain('PaymentCandidateNotifier');
     expect(probe).not.toMatch(/PaymentCandidateRepository|NotificationListenerService|com\.getcapacitor/);
   });
 
@@ -334,6 +345,8 @@ describe('Android security configuration', () => {
     );
     expect(verification).toContain('waitForListenerNotLive');
     expect(verification).toContain('Missed active payment reconciliation: PASS');
+    expect(verification).toContain('Isolated synthetic listener persisted payment after UI process death: PASS');
+    expect(verification).toContain('Isolated synthetic listener system rebind and persistence after detector death: PASS');
     expect(verification).toContain('AuraNotificationListenerServiceV2');
     expect(verification).toContain('liveListenerSection');
     expect(verification).toContain('ownershipProbe.currentConnected');
