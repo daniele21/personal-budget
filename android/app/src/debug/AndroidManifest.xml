@@ -3,6 +3,14 @@
     <uses-permission android:name="com.staituned.aura.permission.POST_SYNTHETIC_TEST_NOTIFICATION" />
 
     <application>
+        <!-- Same-UID, synthetic-only IPC experiment; absent from release. -->
+        <provider
+            android:name=".paymentdetection.ipc.PaymentDetectorIpcProbeProvider"
+            android:authorities="${applicationId}.payment_detector_ipc_probe"
+            android:exported="false"
+            android:grantUriPermissions="false"
+            android:process=":payment_detector_ipc_probe" />
+
         <activity
             android:name=".SyntheticPaymentDetectionSetupActivity"
             android:excludeFromRecents="true"

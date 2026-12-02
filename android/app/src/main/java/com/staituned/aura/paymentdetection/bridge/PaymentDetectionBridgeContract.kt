@@ -5,15 +5,12 @@ import com.getcapacitor.JSObject
 import com.staituned.aura.paymentdetection.data.AcceptanceRecoveryResult
 import com.staituned.aura.paymentdetection.data.AcceptanceReservation
 import com.staituned.aura.paymentdetection.data.PaymentCandidateRecord
+import com.staituned.aura.paymentdetection.data.PaymentRecoveryTransactionIds
 import com.staituned.aura.paymentdetection.data.SupportedPaymentAppCatalog
 
 internal object PaymentDetectionBridgeValidator {
     private val candidateIdPattern = Regex("^[A-Za-z0-9_-]{24}$")
     private val acceptanceTokenPattern = Regex("^[A-Za-z0-9_-]{43}$")
-    private val transactionIdPattern = Regex(
-        "^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
-        RegexOption.IGNORE_CASE,
-    )
 
     fun requireCandidateId(value: String?): String =
         requireNotNull(value).also {
@@ -27,18 +24,13 @@ internal object PaymentDetectionBridgeValidator {
 
     fun requireTransactionIds(value: JSArray?): Set<String> {
         requireNotNull(value)
-        require(value.length() <= MAX_RECOVERY_TRANSACTION_IDS)
+        require(value.length() <= PaymentRecoveryTransactionIds.MAX_COUNT)
         return try {
-            value.toList<String>().mapTo(mutableSetOf()) { transactionId ->
-                require(transactionIdPattern.matches(transactionId))
-                transactionId.lowercase()
-            }
+            PaymentRecoveryTransactionIds.normalize(value.toList<String>())
         } catch (error: RuntimeException) {
             throw IllegalArgumentException("Invalid recovery transaction IDs.", error)
         }
     }
-
-    private const val MAX_RECOVERY_TRANSACTION_IDS = 10_000
 }
 
 internal class PaymentDetectionBridgeMapper {
