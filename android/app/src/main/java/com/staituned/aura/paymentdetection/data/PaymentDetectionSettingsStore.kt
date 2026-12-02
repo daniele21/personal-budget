@@ -14,14 +14,18 @@ internal class PaymentDetectionSettingsStore(
     namespace: String = "payment_detection",
     private val now: () -> Long = System::currentTimeMillis,
 ) {
-    private val preferences = context.getSharedPreferences(
-        "aura_${namespace}_settings",
-        Context.MODE_PRIVATE,
-    )
+    private val applicationContext = context.applicationContext
+    private val preferencesName = "aura_${namespace}_settings"
+
+    // A native controller can outlive an owner purge. Do not retain the old
+    // SharedPreferences instance after deleteSharedPreferences removes it.
+    private val preferences
+        get() = applicationContext.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
 
     @Synchronized
     fun getSettings(): PaymentDetectionSettings {
         privacyStore.requireActiveOwnerHash()
+        val preferences = preferences
         return PaymentDetectionSettings(
             requestedEnabled = preferences.getBoolean(REQUESTED_ENABLED, false),
             selectedPackages = preferences.getStringSet(SELECTED_PACKAGES, emptySet())
@@ -40,6 +44,7 @@ internal class PaymentDetectionSettingsStore(
             "Unsupported payment source."
         }
 
+        val preferences = preferences
         val wasEnabled = preferences.getBoolean(REQUESTED_ENABLED, false)
         val previousPackages = preferences.getStringSet(SELECTED_PACKAGES, emptySet())
             ?.toSet()
@@ -81,6 +86,7 @@ internal class PaymentDetectionSettingsStore(
     @Synchronized
     fun recoveryWindowStartedAt(): Long? {
         privacyStore.requireActiveOwnerHash()
+        val preferences = preferences
         if (!preferences.getBoolean(REQUESTED_ENABLED, false)) return null
 
         val existing = preferences.getLong(RECOVERY_WINDOW_STARTED_AT, 0L)
