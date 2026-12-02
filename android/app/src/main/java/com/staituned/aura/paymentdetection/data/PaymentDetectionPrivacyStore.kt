@@ -27,8 +27,12 @@ internal class PaymentDetectionPrivacyStore(
         CandidateFingerprintHasher(),
     private val acceptanceTokenFactory: AcceptanceTokenFactory =
         AcceptanceTokenFactory(),
-    private val namespace: String = DEFAULT_NAMESPACE,
+    private val namespace: String = PaymentDetectorStorageOwner.PRODUCTION_NAMESPACE,
 ) {
+    init {
+        PaymentDetectorStorageOwner.requireNamespace(context, namespace)
+    }
+
     private val preferencesName = "aura_${namespace}_private"
     internal val candidateDatabaseName = "aura_${namespace}_candidates.db"
     private val preferences
@@ -77,6 +81,9 @@ internal class PaymentDetectionPrivacyStore(
 
     @Synchronized
     fun purge(reason: NativePurgeReason) {
+        if (reason == NativePurgeReason.TOTAL_DELETION) {
+            PaymentDetectorStorageOwner.requireProductionProcess(context)
+        }
         check(
             preferences.edit()
                 .putString(PURGE_JOURNAL_KEY, reason.bridgeValue)
@@ -105,6 +112,10 @@ internal class PaymentDetectionPrivacyStore(
     }
 
     private fun completePurge(reason: NativePurgeReason) {
+        // Keystore aliases are package-wide, even for synthetic namespaces.
+        if (reason == NativePurgeReason.TOTAL_DELETION) {
+            PaymentDetectorStorageOwner.requireProductionProcess(context)
+        }
         PaymentCandidateDatabaseProvider.closeAndDelete(
             context,
             candidateDatabaseName,
@@ -122,7 +133,6 @@ internal class PaymentDetectionPrivacyStore(
     }
 
     companion object {
-        private const val DEFAULT_NAMESPACE = "payment_detection"
         private const val ACTIVE_OWNER_KEY = "active_owner_key_hash"
         private const val PURGE_JOURNAL_KEY = "purge_in_progress"
     }

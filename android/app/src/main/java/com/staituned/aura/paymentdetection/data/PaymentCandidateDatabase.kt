@@ -15,7 +15,7 @@ internal abstract class PaymentCandidateDatabase : RoomDatabase() {
 
     companion object {
         const val SCHEMA_VERSION = 1
-        const val DEFAULT_DATABASE_NAME = "aura_payment_detection_candidates.db"
+        const val DEFAULT_DATABASE_NAME = PaymentDetectorStorageOwner.PRODUCTION_DATABASE
     }
 }
 
@@ -26,8 +26,9 @@ internal object PaymentCandidateDatabaseProvider {
     fun get(
         context: Context,
         databaseName: String = PaymentCandidateDatabase.DEFAULT_DATABASE_NAME,
-    ): PaymentCandidateDatabase =
-        databases.getOrPut(databaseName) {
+    ): PaymentCandidateDatabase {
+        PaymentDetectorStorageOwner.requireDatabase(context, databaseName)
+        return databases.getOrPut(databaseName) {
             Room.databaseBuilder(
                 context.applicationContext,
                 PaymentCandidateDatabase::class.java,
@@ -37,6 +38,7 @@ internal object PaymentCandidateDatabaseProvider {
                 // destroyed silently to recover from a schema mismatch.
                 .build()
         }
+    }
 
     @Synchronized
     fun close(databaseName: String) {
@@ -45,6 +47,7 @@ internal object PaymentCandidateDatabaseProvider {
 
     @Synchronized
     fun closeAndDelete(context: Context, databaseName: String): Boolean {
+        PaymentDetectorStorageOwner.requireDatabase(context, databaseName)
         close(databaseName)
         return context.deleteDatabase(databaseName)
     }

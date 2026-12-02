@@ -148,6 +148,25 @@ a private bounded IPC contract, and keep the same owner/opt-in and purge
 semantics. No new permission, exported component or bridge payload is
 introduced by the controller extraction.
 
+## Storage process ownership
+
+`PaymentDetectorStorageOwner` makes the current default process the explicit
+owner of the production payment-detection namespace and candidate database.
+The privacy/settings stores and Room provider reject access from another
+process before opening these production files. The Room deletion path also
+checks ownership, and package-wide Keystore deletion requires the production
+process even for a synthetic namespace. This is a fail-fast invariant for
+Aura's own code, not an OS sandbox between same-UID processes. Synthetic
+test namespaces remain available for instrumentation; the private debug IPC
+probe asserts that constructing the real owner/settings stores or acquiring
+the default database from its second process fails without querying or
+deleting real data.
+
+A future migration must change the process owner and route every caller
+through the detector together, not remove or bypass this guard. Production
+file names, the owner/purge contract, WorkManager, listener components and
+bridge payload remain unchanged.
+
 ## Owner Isolation And Purge
 
 The Firebase UID is never stored directly in native payment-detection storage.
