@@ -215,7 +215,15 @@ describe('Android security configuration', () => {
     expect(accessController).toContain('synchronizeComponentLifecycle');
     expect(accessController).toContain('AuraNotificationListenerServiceV2::class.java');
     expect(accessController).toContain('migrationRequired');
-    expect(plugin).toContain('recoverNotificationListenerIfNeeded');
+    const nativeController = readProjectFile(
+      'android/app/src/main/java/com/staituned/aura/paymentdetection/service/PaymentDetectionNativeController.kt',
+    );
+    expect(nativeController).toContain('recoverNotificationListenerIfNeeded');
+    expect(nativeController).toContain('PaymentListenerRecoveryCoordinator(context).recoverNow()');
+    expect(plugin).toContain('native.getStatusSettings()');
+    expect(plugin).toContain('native.repairNotificationListener()');
+    expect(nativeController).not.toContain('com.getcapacitor');
+    expect(plugin).not.toMatch(/PaymentCandidateRepository|PaymentDetectionPrivacyStore|PaymentDetectionSettingsStore/);
     expect(plugin).toContain('repairNotificationListener');
     expect(plugin).toContain('listenerAccessUpgradeRequired');
     expect(plugin).toContain('candidateNotificationsEnabled');
