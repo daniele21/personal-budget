@@ -9,6 +9,8 @@ import android.os.Bundle
 import android.os.Process
 import android.os.SharedMemory
 import com.staituned.aura.paymentdetection.data.NativePurgeReason
+import com.staituned.aura.paymentdetection.data.PaymentCandidateDatabaseProvider
+import com.staituned.aura.paymentdetection.data.WrongPaymentDetectorStorageProcessException
 import com.staituned.aura.paymentdetection.data.PaymentDetectionPrivacyStore
 import com.staituned.aura.paymentdetection.data.PaymentDetectionSettingsStore
 
@@ -88,6 +90,19 @@ class PaymentDetectorIpcProbeProvider : ContentProvider() {
             namespace = NAMESPACE,
         )
         when (method) {
+            "checkProductionStorageBoundary" -> {
+                // Constructors and lazy DB provider acquisition only; no
+                // real owner read, database query, mutation or purge.
+                return reply("OK").apply {
+                    putBoolean("ownerDenied", denied { PaymentDetectionPrivacyStore(appContext) })
+                    putBoolean("settingsDenied", denied {
+                        PaymentDetectionSettingsStore(appContext, owner)
+                    })
+                    putBoolean("databaseDenied", denied {
+                        PaymentCandidateDatabaseProvider.get(appContext)
+                    })
+                }
+            }
             "register" -> owner.registerOwner(SYNTHETIC_OWNER)
             "purge" -> {
                 owner.purge(NativePurgeReason.LOCAL_RESET)
@@ -124,6 +139,14 @@ class PaymentDetectorIpcProbeProvider : ContentProvider() {
             putBoolean("syntheticSelected", settings?.selectedPackages == setOf(SYNTHETIC_SOURCE))
         }
     }
+
+    private fun denied(operation: () -> Unit): Boolean =
+        try {
+            operation()
+            false
+        } catch (_: WrongPaymentDetectorStorageProcessException) {
+            true
+        }
 
     // PID is strictly a local debug assertion, never a production DTO or log.
     private fun reply(status: String) = Bundle().apply {
@@ -163,6 +186,9 @@ class PaymentDetectorIpcProbeProvider : ContentProvider() {
         private const val NAMESPACE = PaymentDetectorIsolatedProbeState.NAMESPACE
         private const val SYNTHETIC_OWNER = "detector-ipc-probe-owner"
         private const val SYNTHETIC_SOURCE = PaymentDetectorIsolatedProbeState.SYNTHETIC_SOURCE
-        private val COMMANDS = setOf("status", "register", "enable", "disable", "purge", "prepareListener")
+        private val COMMANDS = setOf(
+            "status", "register", "enable", "disable", "purge",
+            "prepareListener", "checkProductionStorageBoundary",
+        )
     }
 }

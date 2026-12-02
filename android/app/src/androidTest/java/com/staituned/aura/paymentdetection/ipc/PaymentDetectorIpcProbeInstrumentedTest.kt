@@ -59,6 +59,18 @@ class PaymentDetectorIpcProbeInstrumentedTest {
         }
 
     @Test
+    fun productionStorageRejectsActualSecondProcessWithoutReadingOrDeletingData() {
+        val result = request("checkProductionStorageBoundary")
+        assertEquals("OK", result.getString("status"))
+        assertTrue(result.getInt("pid") > 0)
+        assertNotEquals(Process.myPid(), result.getInt("pid"))
+        for (field in listOf("ownerDenied", "settingsDenied", "databaseDenied")) {
+            assertTrue(result.containsKey(field))
+            assertTrue("Wrong process must be rejected: $field", result.getBoolean(field))
+        }
+    }
+
+    @Test
     fun fullRecoveryIdLimitFitsPrivateDescriptorAndRejectsMalformedRequests() {
         val ids = List(10_000) { index ->
             "00000000-0000-4000-8000-${index.toString(16).padStart(12, '0')}"

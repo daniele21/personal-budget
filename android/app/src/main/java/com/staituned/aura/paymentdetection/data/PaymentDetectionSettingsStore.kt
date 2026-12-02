@@ -11,9 +11,13 @@ internal class PaymentDetectionSettingsStore(
     context: Context,
     private val privacyStore: PaymentDetectionPrivacyStore =
         PaymentDetectionPrivacyStore(context),
-    namespace: String = "payment_detection",
+    namespace: String = PaymentDetectorStorageOwner.PRODUCTION_NAMESPACE,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
+    init {
+        PaymentDetectorStorageOwner.requireNamespace(context, namespace)
+    }
+
     private val applicationContext = context.applicationContext
     private val preferencesName = "aura_${namespace}_settings"
 
