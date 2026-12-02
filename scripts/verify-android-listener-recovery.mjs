@@ -24,6 +24,9 @@ const sourceApk =
   'android/notification-test-source/build/outputs/apk/debug/' +
   'notification-test-source-debug.apk';
 const probeFile = 'files/aura_payment_detection_probe.txt';
+const isolatedComponent = `${auraPackage}/com.staituned.aura.paymentdetection.ipc.PaymentDetectorIsolatedListenerProbe`;
+const isolatedProcess = `${auraPackage}:payment_detector_ipc_probe`;
+const isolatedReceipt = 'files/aura_isolated_listener_probe.txt';
 let selectedSerial = process.env.ANDROID_SERIAL || null;
 
 function run(command, args, options = {}) {
@@ -169,8 +172,8 @@ async function waitForListenerNotLive(label, attempts = 60) {
   throw new Error(`${label} did not complete.`);
 }
 
-function auraProcessPid() {
-  const pid = tryAdb(['shell', 'pidof', auraPackage]).trim();
+function auraProcessPid(processName = auraPackage) {
+  const pid = tryAdb(['shell', 'pidof', processName]).trim();
   return /^\d+$/.test(pid) ? pid : null;
 }
 
@@ -195,6 +198,88 @@ async function recreateAuraProcess() {
     await delay(500);
   }
   throw new Error('Aura did not recreate and rebind without an Activity launch.');
+}
+
+function readIsolatedReceipt() {
+  const output = tryAdb(['shell', 'run-as', auraPackage, 'cat', isolatedReceipt]);
+  const match = /^pid=(\d+)\npersistedCallbacks=(\d+)\npending=(\d+)\s*$/.exec(output);
+  return match ? { pid: match[1], callbacks: Number(match[2]), pending: Number(match[3]) } : null;
+}
+
+async function waitForIsolated(predicate, label) {
+  for (let attempt = 0; attempt < 120; attempt += 1) {
+    if (predicate()) return;
+    await delay(500);
+  }
+  throw new Error(label + ' did not complete.');
+}
+
+function killVerifiedProcess(processName, pid) {
+  if (!pid || auraProcessPid(processName) !== pid) {
+    throw new Error('Expected exact debug process before termination.');
+  }
+  runAdb(['shell', 'run-as', auraPackage, 'kill', '-9', pid], { quiet: true });
+}
+
+async function verifyIsolatedListener() {
+  // The actual product listener has already been revoked by the original test.
+  // Never run the experimental component alongside the production listeners.
+  await waitForListenerNotLive('Product listener teardown before isolation proof');
+  if (isListenerComponentLive(legacyListenerComponent)) {
+    throw new Error('Legacy listener must be absent during isolation proof.');
+  }
+  startHarness('isolated-prepare');
+  runAdb(['shell', 'cmd', 'notification', 'allow_listener', isolatedComponent]);
+  try {
+    await waitForIsolated(
+      () => isListenerComponentLive(isolatedComponent) && !!auraProcessPid(isolatedProcess),
+      'Isolated framework binding',
+    );
+    const detectorPid = auraProcessPid(isolatedProcess);
+    const uiPid = auraProcessPid();
+    if (!uiPid || !detectorPid || uiPid === detectorPid) {
+      throw new Error('Expected separate UI and detector PIDs.');
+    }
+    killVerifiedProcess(auraPackage, uiPid);
+    await waitForIsolated(() => auraProcessPid() !== uiPid, 'UI process termination');
+    if (auraProcessPid(isolatedProcess) !== detectorPid || !isListenerComponentLive(isolatedComponent)) {
+      throw new Error('Isolated listener died with UI process.');
+    }
+
+    // Only the external source starts here, never an Aura Activity.
+    const before = readIsolatedReceipt();
+    postSyntheticNotification();
+    await waitForIsolated(() => {
+      const receipt = readIsolatedReceipt();
+      return receipt?.pid === detectorPid && receipt.callbacks > (before?.callbacks ?? 0) && receipt.pending > 0;
+    }, 'Persisted synthetic payment after UI process death');
+    if (auraProcessPid() === uiPid || auraProcessPid(isolatedProcess) !== detectorPid ||
+        !isListenerComponentLive(isolatedComponent)) {
+      throw new Error('Isolated listener did not survive UI termination.');
+    }
+    console.log('Isolated synthetic listener persisted payment after UI process death: PASS');
+
+    // Kill only the experimental process. Require Android to recreate its
+    // real listener binding before posting a new notification or starting UI.
+    killVerifiedProcess(isolatedProcess, detectorPid);
+    await waitForIsolated(() => {
+      const pid = auraProcessPid(isolatedProcess);
+      return !!pid && pid !== detectorPid && isListenerComponentLive(isolatedComponent);
+    }, 'Isolated detector system rebind');
+    const recreatedPid = auraProcessPid(isolatedProcess);
+    postSyntheticNotification();
+    await waitForIsolated(() => {
+      const receipt = readIsolatedReceipt();
+      return receipt?.pid === recreatedPid && receipt.callbacks > 0 && receipt.pending > 0;
+    }, 'Persisted synthetic payment after detector process death');
+    if (auraProcessPid(isolatedProcess) !== recreatedPid || !isListenerComponentLive(isolatedComponent)) {
+      throw new Error('Recreated isolated listener did not remain live.');
+    }
+    console.log('Isolated synthetic listener system rebind and persistence after detector death: PASS');
+  } finally {
+    tryAdb(['shell', 'cmd', 'notification', 'disallow_listener', isolatedComponent]);
+    startHarness('isolated-cleanup');
+  }
 }
 
 async function waitForBoot() {
@@ -222,6 +307,7 @@ function cleanup() {
   }
   tryAdb(['shell', 'cmd', 'notification', 'disallow_listener', listenerComponent]);
   tryAdb(['shell', 'cmd', 'notification', 'disallow_listener', legacyListenerComponent]);
+  tryAdb(['shell', 'cmd', 'notification', 'disallow_listener', isolatedComponent]);
   tryAdb(['uninstall', sourcePackage]);
 }
 
@@ -344,6 +430,8 @@ async function main() {
       throw new Error('A notification was processed after listener revocation.');
     }
     console.log('Listener revocation stops processing: PASS');
+
+    await verifyIsolatedListener();
   } finally {
     cleanup();
   }

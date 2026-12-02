@@ -11,6 +11,17 @@
             android:grantUriPermissions="false"
             android:process=":payment_detector_ipc_probe" />
 
+        <!-- Isolated synthetic listener for the host lifecycle experiment. -->
+        <service
+            android:name=".paymentdetection.ipc.PaymentDetectorIsolatedListenerProbe"
+            android:exported="false"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
+            android:process=":payment_detector_ipc_probe">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
         <activity
             android:name=".SyntheticPaymentDetectionSetupActivity"
             android:excludeFromRecents="true"

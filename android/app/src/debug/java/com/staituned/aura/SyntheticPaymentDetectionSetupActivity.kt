@@ -31,6 +31,8 @@ class SyntheticPaymentDetectionSetupActivity : Activity() {
 
         try {
             when (intent.getStringExtra(MODE_EXTRA)) {
+                "isolated-prepare" -> callIsolatedProbe("prepareListener")
+                "isolated-cleanup" -> callIsolatedProbe("purge")
                 MODE_CLEANUP -> {
                     PaymentCandidateNotifier(applicationContext).cancelAll()
                     if (harnessPreferences.getBoolean(CREATED_SYNTHETIC_OWNER, false)) {
@@ -61,6 +63,14 @@ class SyntheticPaymentDetectionSetupActivity : Activity() {
             }
         } finally {
             finish()
+        }
+    }
+
+    private fun callIsolatedProbe(method: String) {
+        val authority = "${packageName}.payment_detector_ipc_probe"
+        checkNotNull(contentResolver.acquireUnstableContentProviderClient(authority)).use { client ->
+            val result = client.call(method, null, Bundle().apply { putInt("version", 1) })
+            check(result?.getString("status") == "OK")
         }
     }
 

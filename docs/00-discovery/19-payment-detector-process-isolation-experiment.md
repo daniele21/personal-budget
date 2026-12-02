@@ -51,6 +51,26 @@ storage owners, notification privileges, bridge API, or worker scheduling.
 - All instrumentation, JVM/lint, web regression/E2E and release/R8 gates are
   required on the exact branch head. Source guards enforce debug-only exposure.
 
+## Second experiment: real isolated listener binding
+
+The debug variant additionally declares a separate, system-bound synthetic-only
+listener in the same private process as the experimental provider. It reuses
+the production gate, bounded envelope reader, rule engine and encrypted
+candidate repository with the **synthetic namespace only**. No real payment
+source, candidate alert, production database or production V2 listener is
+involved. The host verifier revokes the existing listeners before granting
+the experimental one, verifies distinct PIDs and a live framework binding,
+terminates only the default process (hosting the debug setup Activity, not a
+running WebView), posts a payment from the external test
+APK, and requires a fresh redacted persistence receipt from the original
+detector PID. It then terminates the detector PID, waits for system rebind
+with a different PID, and posts again. The second post uses the existing
+fixture notification ID and proves callback processing with accessible durable
+candidate state, not creation of a second distinct ledger transaction. The receipt contains only PID and
+counts, never notification content or candidate IDs. The experiment is
+emulator-only, cleans up its own synthetic namespace and does not prove
+production V2/WorkManager/bridge integration or Samsung reliability.
+
 ## Production integration contract (not implemented)
 
 | Boundary | Required ownership / behavior |
@@ -69,17 +89,17 @@ acceptance recovery require separate size/atomicity design. Use
 [Android Binder payload guidance](https://developer.android.com/reference/android/os/TransactionTooLargeException)
 [Android shared-memory API](https://developer.android.com/reference/android/os/SharedMemory),
 and [unstable provider client lifecycle](https://developer.android.com/reference/android/content/ContentResolver#acquireUnstableContentProviderClient(java.lang.String)).
-Do not treat this experiment as proof that the listener survives UI death:
-the actual listener is deliberately not moved yet.
+The debug listener experiment tests real framework binding and synthetic
+persistence across process death, not survival of the production V2 service.
+The actual production listener is deliberately not moved yet.
 
 ## Next acceptance
 
 1. #89 merged after fresh-base STRONG evidence. Review the production IPC
    boundary and owner routing as a single coherent change.
-2. Keep the existing listener verifier, extend it to kill only the UI PID
-   while verifying the separate detector PID, a live framework binding,
-   and a newly posted external synthetic payment/candidate without starting UI.
-   Also kill the detector process and verify independent recreation.
+2. Validate the new debug-only isolated listener verifier. Repeat its process
+   death assertions for the actual V2 service once the production IPC and
+   ownership migration are implemented and the binding evidence gate closes.
 3. Require privacy/owner migration, logout, event delivery, payload size,
    disconnect/retry, recovery worker and R8 coverage.
 4. Production Manifest switch and Play Internal Testing qualification remain
