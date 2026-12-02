@@ -85,25 +85,20 @@ public class AuraRuntimeInstrumentedTest {
             java.util.Arrays.stream(packageInfo.services)
                 .filter(service -> service.name.startsWith("com.staituned.aura."))
                 .toArray(android.content.pm.ServiceInfo[]::new);
-        assertEquals(
-            "Only the legacy/current payment listeners may be Aura-owned services.",
-            2,
-            auraServices.length
-        );
         java.util.Set<String> serviceNames =
             java.util.Arrays.stream(auraServices)
                 .map(service -> service.name)
                 .collect(java.util.stream.Collectors.toSet());
-        assertTrue(
-            serviceNames.contains(
-                "com.staituned.aura.paymentdetection.listener.AuraNotificationListenerService"
-            )
+        assertEquals(
+            "Debug may contain only the two product listeners and the isolated synthetic probe.",
+            java.util.Set.of(
+                "com.staituned.aura.paymentdetection.listener.AuraNotificationListenerService",
+                "com.staituned.aura.paymentdetection.listener.AuraNotificationListenerServiceV2",
+                "com.staituned.aura.paymentdetection.ipc.PaymentDetectorIsolatedListenerProbe"
+            ),
+            serviceNames
         );
-        assertTrue(
-            serviceNames.contains(
-                "com.staituned.aura.paymentdetection.listener.AuraNotificationListenerServiceV2"
-            )
-        );
+        assertEquals(3, auraServices.length);
         for (android.content.pm.ServiceInfo service : auraServices) {
             assertFalse(
                 "System-bound payment listeners must not be exported.",
@@ -113,6 +108,10 @@ public class AuraRuntimeInstrumentedTest {
                 "android.permission.BIND_NOTIFICATION_LISTENER_SERVICE",
                 service.permission
             );
+            String expectedProcess = service.name.endsWith(".PaymentDetectorIsolatedListenerProbe")
+                ? appContext.getPackageName() + ":payment_detector_ipc_probe"
+                : appContext.getPackageName();
+            assertEquals("Unexpected listener process.", expectedProcess, service.processName);
         }
         assertFalse(
             "M3 must not introduce an exported Aura-owned receiver.",
