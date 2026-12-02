@@ -21,8 +21,6 @@ import com.staituned.aura.paymentdetection.data.PaymentDetectionSettingsStore
  * The read-only payload command validates bounded synthetic recovery IDs.
  */
 class PaymentDetectorIpcProbeProvider : ContentProvider() {
-    private val commandLock = Any()
-
     override fun onCreate(): Boolean = true
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
@@ -47,7 +45,7 @@ class PaymentDetectorIpcProbeProvider : ContentProvider() {
         }
         val identity = Binder.clearCallingIdentity()
         try {
-            return synchronized(commandLock) {
+            return synchronized(PaymentDetectorIsolatedProbeState.lock) {
                 try {
                     execute(method)
                 } catch (_: RuntimeException) {
@@ -91,7 +89,19 @@ class PaymentDetectorIpcProbeProvider : ContentProvider() {
         )
         when (method) {
             "register" -> owner.registerOwner(SYNTHETIC_OWNER)
-            "purge" -> owner.purge(NativePurgeReason.LOCAL_RESET)
+            "purge" -> {
+                owner.purge(NativePurgeReason.LOCAL_RESET)
+                PaymentDetectorIsolatedProbeState.clearReceipt(appContext)
+            }
+            "prepareListener" -> {
+                owner.purge(NativePurgeReason.LOCAL_RESET)
+                PaymentDetectorIsolatedProbeState.clearReceipt(appContext)
+                owner.registerOwner(SYNTHETIC_OWNER)
+                PaymentDetectionSettingsStore(appContext, owner, NAMESPACE).updateSettings(
+                    true,
+                    setOf(SYNTHETIC_SOURCE),
+                )
+            }
             "enable", "disable" -> {
                 if (!owner.hasActiveOwner()) return reply("OWNER_REQUIRED")
                 val settings = PaymentDetectionSettingsStore(appContext, owner, NAMESPACE)
@@ -153,6 +163,6 @@ class PaymentDetectorIpcProbeProvider : ContentProvider() {
         private const val NAMESPACE = "payment_detector_ipc_probe"
         private const val SYNTHETIC_OWNER = "detector-ipc-probe-owner"
         private const val SYNTHETIC_SOURCE = "com.staituned.aura.syntheticnotifications"
-        private val COMMANDS = setOf("status", "register", "enable", "disable", "purge")
+        private val COMMANDS = setOf("status", "register", "enable", "disable", "purge", "prepareListener")
     }
 }
