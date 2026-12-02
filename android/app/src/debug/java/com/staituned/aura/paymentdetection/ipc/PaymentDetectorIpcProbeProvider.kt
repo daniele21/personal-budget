@@ -160,9 +160,9 @@ class PaymentDetectorIpcProbeProvider : ContentProvider() {
 
     companion object {
         private const val VERSION = 1
-        private const val NAMESPACE = "payment_detector_ipc_probe"
+        private const val NAMESPACE = PaymentDetectorIsolatedProbeState.NAMESPACE
         private const val SYNTHETIC_OWNER = "detector-ipc-probe-owner"
-        private const val SYNTHETIC_SOURCE = "com.staituned.aura.syntheticnotifications"
+        private const val SYNTHETIC_SOURCE = PaymentDetectorIsolatedProbeState.SYNTHETIC_SOURCE
         private val COMMANDS = setOf("status", "register", "enable", "disable", "purge", "prepareListener")
     }
 }

@@ -295,7 +295,7 @@ describe('Android security configuration', () => {
       /<provider\s+android:name="\.paymentdetection\.ipc\.PaymentDetectorIpcProbeProvider"[\s\S]*?android:exported="false"\s+android:grantUriPermissions="false"\s+android:process=":payment_detector_ipc_probe"\s*\/>/,
     );
     expect(probe).toContain('Binder.getCallingUid() != Process.myUid()');
-    expect(probe).toContain('private const val NAMESPACE = "payment_detector_ipc_probe"');
+    expect(probe).toContain('private const val NAMESPACE = PaymentDetectorIsolatedProbeState.NAMESPACE');
     expect(probe).not.toContain('NativePurgeReason.TOTAL_DELETION');
     const isolated = readProjectFile(
       'android/app/src/debug/java/com/staituned/aura/paymentdetection/ipc/PaymentDetectorIsolatedListenerProbe.kt',
@@ -305,6 +305,7 @@ describe('Android security configuration', () => {
       /<service\s+android:name="\.paymentdetection\.ipc\.PaymentDetectorIsolatedListenerProbe"[\s\S]*?android:exported="false"\s+android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"\s+android:process=":payment_detector_ipc_probe"/,
     );
     expect(isolated).toContain('source == PaymentDetectorIsolatedProbeState.SYNTHETIC_SOURCE');
+    expect(isolated).toContain('const val NAMESPACE = "payment_detector_ipc_probe"');
     expect(isolated).toContain('databaseName = owner.candidateDatabaseName');
     expect(isolated).not.toContain('PaymentCandidateNotifier');
     expect(probe).not.toMatch(/PaymentCandidateRepository|NotificationListenerService|com\.getcapacitor/);

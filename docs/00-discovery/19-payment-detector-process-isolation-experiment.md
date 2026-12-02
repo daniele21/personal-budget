@@ -60,10 +60,13 @@ candidate repository with the **synthetic namespace only**. No real payment
 source, candidate alert, production database or production V2 listener is
 involved. The host verifier revokes the existing listeners before granting
 the experimental one, verifies distinct PIDs and a live framework binding,
-terminates only the default process, posts a payment from the external test
+terminates only the default process (hosting the debug setup Activity, not a
+running WebView), posts a payment from the external test
 APK, and requires a fresh redacted persistence receipt from the original
 detector PID. It then terminates the detector PID, waits for system rebind
-with a different PID, and posts again. The receipt contains only PID and
+with a different PID, and posts again. The second post uses the existing
+fixture notification ID and proves callback processing with accessible durable
+candidate state, not creation of a second distinct ledger transaction. The receipt contains only PID and
 counts, never notification content or candidate IDs. The experiment is
 emulator-only, cleans up its own synthetic namespace and does not prove
 production V2/WorkManager/bridge integration or Samsung reliability.
