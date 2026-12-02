@@ -4,12 +4,14 @@ import android.content.ContentProviderClient
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.os.Process
+import android.os.SharedMemory
 import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -46,6 +48,76 @@ class PaymentDetectorIpcProbeInstrumentedTest {
         assertEquals(owner, reply.getBoolean("ownerActive"))
         assertEquals(enabled, reply.getBoolean("enabled"))
         assertEquals(enabled, reply.getBoolean("syntheticSelected"))
+    }
+
+    private fun validateRemote(payload: SharedMemory, version: Int = 1): Bundle =
+        connect().use { client ->
+            checkNotNull(client.call("validateRecoveryIds", null, Bundle().apply {
+                putInt("version", version)
+                putParcelable("payload", payload)
+            }))
+        }
+
+    @Test
+    fun fullRecoveryIdLimitFitsPrivateDescriptorAndRejectsMalformedRequests() {
+        val ids = List(10_000) { index ->
+            "00000000-0000-4000-8000-${index.toString(16).padStart(12, '0')}"
+        }
+        PaymentRecoveryIpcPayload.encode(ids).use { memory ->
+            assertEquals(160_008, memory.size)
+            assertEquals(ids.toSet(), PaymentRecoveryIpcPayload.decode(memory))
+            // A sender created by the codec cannot create new writable maps.
+            assertThrows(android.system.ErrnoException::class.java) {
+                val mapping = memory.mapReadWrite()
+                SharedMemory.unmap(mapping)
+            }
+            val result = validateRemote(memory)
+            assertEquals("OK", result.getString("status"))
+            assertNotEquals(Process.myPid(), result.getInt("pid"))
+            assertEquals(10_000, result.getInt("validatedCount"))
+            assertEquals("INVALID_REQUEST", validateRemote(memory, version = 2).getString("status"))
+        }
+        PaymentRecoveryIpcPayload.encode(emptyList()).use { memory ->
+            val result = validateRemote(memory)
+            assertEquals("OK", result.getString("status"))
+            assertEquals(0, result.getInt("validatedCount"))
+        }
+        val id = "123e4567-e89b-42d3-a456-426614174000"
+        PaymentRecoveryIpcPayload.encode(listOf(id.uppercase(), id)).use { memory ->
+            assertEquals(setOf(id), PaymentRecoveryIpcPayload.decode(memory))
+            assertEquals(1, validateRemote(memory).getInt("validatedCount"))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            PaymentRecoveryIpcPayload.encode(ids + id)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            PaymentRecoveryIpcPayload.encode(listOf("invalid-id"))
+        }
+        for (size in listOf(4, 8, 24, 160_024)) {
+            SharedMemory.create("aura-invalid-probe", size).use { memory ->
+                val buffer = memory.mapReadWrite()
+                try {
+                    // Correct magic but a declared count that cannot fit.
+                    buffer.putInt(0x41555231)
+                    if (size >= 8) buffer.putInt(10_001)
+                } finally {
+                    SharedMemory.unmap(buffer)
+                }
+                assertEquals("INVALID_REQUEST", validateRemote(memory).getString("status"))
+            }
+        }
+        SharedMemory.create("aura-invalid-uuid-probe", 24).use { memory ->
+            val buffer = memory.mapReadWrite()
+            try {
+                buffer.putInt(0x41555231)
+                buffer.putInt(1)
+                buffer.putLong(0L)
+                buffer.putLong(0L)
+            } finally {
+                SharedMemory.unmap(buffer)
+            }
+            assertEquals("INVALID_REQUEST", validateRemote(memory).getString("status"))
+        }
     }
 
     @Test

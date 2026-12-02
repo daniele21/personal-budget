@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Binder
 import android.os.Bundle
 import android.os.Process
+import android.os.SharedMemory
 import com.staituned.aura.paymentdetection.data.NativePurgeReason
 import com.staituned.aura.paymentdetection.data.PaymentDetectionPrivacyStore
 import com.staituned.aura.paymentdetection.data.PaymentDetectionSettingsStore
@@ -16,7 +17,8 @@ import com.staituned.aura.paymentdetection.data.PaymentDetectionSettingsStore
  *
  * The production listener, controller, workers and storage remain in their
  * original process. Only this process may touch its synthetic namespace.
- * No caller-supplied owner ID, package, notification, candidate or file.
+ * No caller-supplied owner ID, package, notification or candidate data.
+ * The read-only payload command validates bounded synthetic recovery IDs.
  */
 class PaymentDetectorIpcProbeProvider : ContentProvider() {
     private val commandLock = Any()
@@ -27,8 +29,13 @@ class PaymentDetectorIpcProbeProvider : ContentProvider() {
         if (Binder.getCallingUid() != Process.myUid()) {
             throw SecurityException("Private detector IPC.")
         }
-        // Only a fixed version field is accepted. Commands carry no arbitrary
-        // text, package name, identifier, or serialized object from the caller.
+        // The large recovery payload probe is read-only and never accesses
+        // storage. It returns only a count, not the transferred identifiers.
+        if (method == "validateRecoveryIds") {
+            return validateRecoveryIds(arg, extras)
+        }
+
+        // Synthetic state commands accept only a fixed version field.
         if (
             arg != null ||
             extras == null ||
@@ -51,6 +58,28 @@ class PaymentDetectorIpcProbeProvider : ContentProvider() {
             }
         } finally {
             Binder.restoreCallingIdentity(identity)
+        }
+    }
+
+    private fun validateRecoveryIds(arg: String?, extras: Bundle?): Bundle {
+        // The received descriptor is always closed, including invalid requests.
+        return try {
+            if (extras == null) return reply("INVALID_REQUEST")
+            val payload = extras.getParcelable("payload", SharedMemory::class.java)
+                ?: return reply("INVALID_REQUEST")
+            payload.use { memory ->
+                if (
+                    arg != null ||
+                    extras.keySet() != setOf("version", "payload") ||
+                    extras.getInt("version", -1) != VERSION
+                ) {
+                    return reply("INVALID_REQUEST")
+                }
+                val ids = PaymentRecoveryIpcPayload.decode(memory)
+                reply("OK").apply { putInt("validatedCount", ids.size) }
+            }
+        } catch (_: Exception) {
+            reply("INVALID_REQUEST")
         }
     }
 
