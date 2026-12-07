@@ -47,7 +47,7 @@ interface PaymentDetectionContextValue {
   busyCandidateId: string | null;
   error: string | null;
   refresh: () => Promise<void>;
-  refreshDiagnostics: () => Promise<void>;
+  refreshDiagnostics: () => Promise<NativePaymentDetectionStatus>;
   diagnosticsUpdatedAt: number | null;
   diagnosticsError: string | null;
   selectCandidate: (candidateId: string | null) => void;
@@ -129,6 +129,7 @@ export function PaymentDetectionProvider({
       setStatus(nextStatus);
       setDiagnosticsUpdatedAt(Date.now());
       setDiagnosticsError(null);
+      return nextStatus;
     } catch (statusError) {
       setDiagnosticsError(errorMessage(statusError));
       throw statusError;

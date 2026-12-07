@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   BellRing,
   ExternalLink,
@@ -11,6 +11,7 @@ import { ConfirmDialog } from '../ConfirmDialog';
 import { Button, Switch } from '../ui';
 import { useToast } from '../Toast';
 import { usePaymentDetection } from '../../state/PaymentDetectionProvider';
+import { classifyRestoreStatus, restorePaymentDetection, type RestoreResult } from './restorePaymentDetection';
 
 export function PaymentDetectionSettings() {
   const {
@@ -32,6 +33,20 @@ export function PaymentDetectionSettings() {
   const [showDisclosure, setShowDisclosure] = useState(false);
   const [showDelete, setShowDelete] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [restoreResult, setRestoreResult] = useState<RestoreResult | 'checking' | 'awaiting-access' | null>(null);
+  const restoreController = useRef<AbortController | null>(null);
+  const accessOpenedAt = useRef<number | null>(null);
+
+  useEffect(() => () => restoreController.current?.abort(), []);
+
+  // The provider independently refreshes native health on Android resume.
+  // Never claim success from the status captured before opening Settings.
+  useEffect(() => {
+    if (restoreResult !== 'awaiting-access' || !status || diagnosticsError ||
+        diagnosticsUpdatedAt == null || accessOpenedAt.current == null ||
+        diagnosticsUpdatedAt <= accessOpenedAt.current) return;
+    if (classifyRestoreStatus(status) === 'verified') setRestoreResult('verified');
+  }, [restoreResult, status, diagnosticsError, diagnosticsUpdatedAt]);
 
   if (!status) return null;
 
@@ -62,8 +77,7 @@ export function PaymentDetectionSettings() {
   const enabled =
     status.requestedEnabled && hasSelectedApps && accessGranted && listenerReady;
   // A live binding alone is not proof that NotificationManager was probed.
-  const snapshotVerified = status.diagnostics?.lastRecoveryResult === 'RECONCILED' &&
-    (status.diagnostics?.activeSnapshotReads ?? 0) > 0 &&
+  const snapshotVerified = classifyRestoreStatus(status) === 'verified' &&
     !diagnosticsError && diagnosticsUpdatedAt != null;
   const fullyOperational =
     enabled && !upgradeRequired && alertsReady && snapshotVerified;
@@ -108,6 +122,35 @@ export function PaymentDetectionSettings() {
     try {
       await openNotificationAccessSettings();
     } catch {
+      toast('Android notification access could not be opened.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRestore = async () => {
+    if (restoreController.current || busy) return;
+    const controller = new AbortController();
+    restoreController.current = controller;
+    setBusy(true);
+    setRestoreResult('checking');
+    try {
+      const result = await restorePaymentDetection(refreshDiagnostics, controller.signal);
+      if (!controller.signal.aborted) setRestoreResult(result);
+    } finally {
+      if (restoreController.current === controller) restoreController.current = null;
+      if (!controller.signal.aborted) setBusy(false);
+    }
+  };
+
+  const handleRestoreAccess = async () => {
+    setBusy(true);
+    accessOpenedAt.current = Date.now();
+    setRestoreResult('awaiting-access');
+    try {
+      await openNotificationAccessSettings();
+    } catch {
+      setRestoreResult('android-access');
       toast('Android notification access could not be opened.', 'error');
     } finally {
       setBusy(false);
@@ -261,25 +304,67 @@ export function PaymentDetectionSettings() {
                   ? 'Android access is granted, but the listener is reconnecting. Aura probes the live listener, reconciles active selected notifications, and forces a rebind if that probe fails.'
                   : 'Android grants access to notifications generally. Aura filters locally and reads content only from supported apps you select.'}
             </p>
-            {status.requestedEnabled && accessGranted && (
+            {status.requestedEnabled && upgradeRequired && accessGranted && (
               <button
                 type="button"
-                onClick={() => void (
-                  shouldReviewAndroidAccess
-                    ? handleRepairAccess()
-                    : handleRepairListener()
-                )}
+                onClick={() => void handleRepairListener()}
                 disabled={busy}
                 className="mt-2 min-h-10 rounded-xl px-3 text-xs font-bold text-primary hover:bg-primary/10 disabled:opacity-50"
               >
-                {upgradeRequired
-                  ? 'Upgrade Android access'
-                  : shouldReviewAndroidAccess
-                    ? 'Review Android listener access'
-                    : listenerReady
-                      ? 'Repair listener'
-                      : 'Repair listener now'}
+                Upgrade Android access
               </button>
+            )}
+            {status.requestedEnabled && hasSelectedApps && !upgradeRequired && (
+              <div className="mt-3 space-y-2">
+                <Button
+                  fullWidth
+                  disabled={busy}
+                  onClick={() => void handleRestore()}
+                >
+                  {restoreResult === 'checking' ? 'Checking payment detection…' :
+                    restoreResult === 'awaiting-access' ? 'Verify restoration' :
+                      listenerReady && snapshotVerified ? 'Scan existing notifications' : 'Restore payment detection'}
+                </Button>
+                {restoreResult === 'checking' && (
+                  <p role="status" className="text-xs text-on-surface-variant">
+                    Checking Android binding and active notifications. No payment data is deleted.
+                  </p>
+                )}
+                {restoreResult === 'verified' && !diagnosticsError &&
+                  classifyRestoreStatus(status) === 'verified' && (
+                  <p role="status" className="text-xs text-on-surface-variant">
+                    Listener connected and active notifications scanned. Aura rechecks eligible payments for Review. Future callback delivery is not guaranteed.
+                  </p>
+                )}
+                {(restoreResult === 'android-access' || restoreResult === 'unverified' ||
+                  restoreResult === 'awaiting-access' || (shouldReviewAndroidAccess && restoreResult !== 'checking')) && (
+                  <div className="space-y-2 text-xs text-on-surface-variant">
+                    <p role="status">
+                      Android has not confirmed restoration. Open Android notification access,
+                      {accessGranted ? ' turn Aura payment detection (V2) off and back on,' : ' enable Aura payment detection (V2),'}
+                      {' '}then return to Aura and verify. Keep payment notifications in the tray.
+                    </p>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleRestoreAccess()}
+                      className="min-h-10 rounded-xl px-3 text-xs font-bold text-primary hover:bg-primary/10 disabled:opacity-50"
+                    >
+                      Review Android listener access
+                    </button>
+                  </div>
+                )}
+                {restoreResult === 'unavailable' && (
+                  <p role="status" className="text-xs text-on-surface-variant">
+                    Native status could not be verified. No restoration is confirmed. Try again or review Android access.
+                  </p>
+                )}
+                {restoreResult === 'inactive' && (
+                  <p role="status" className="text-xs text-on-surface-variant">
+                    Detection is paused or has no selected sources. Restore does not change those choices.
+                  </p>
+                )}
+              </div>
             )}
           </div>
           <span className={`mt-1 h-2.5 w-2.5 shrink-0 rounded-full ${

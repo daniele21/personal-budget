@@ -101,7 +101,7 @@ describe('PaymentDetectionSettings', () => {
     });
     delete (mocks.status as typeof mocks.status & { diagnostics?: unknown }).diagnostics;
     mocks.refresh.mockResolvedValue(undefined);
-    mocks.refreshDiagnostics.mockResolvedValue(undefined);
+    mocks.refreshDiagnostics.mockImplementation(async () => mocks.status);
     mocks.diagnosticsError = null;
     mocks.requestNotificationPermission.mockResolvedValue(true);
     mocks.openNotificationAccessSettings.mockResolvedValue(undefined);
@@ -189,6 +189,33 @@ describe('PaymentDetectionSettings', () => {
     expect(mocks.repairNotificationListener).not.toHaveBeenCalled();
   });
 
+  it('requires explicit Android access review and verifies after the user returns', async () => {
+    Object.assign(mocks.status, {
+      requestedEnabled: true,
+      selectedPackages: ['com.latuabancaperandroid'],
+      osPermissionGranted: true,
+      listenerConnected: false,
+      androidFrameworkV2Approved: true,
+      androidV2ComponentEnabled: true,
+      diagnostics: { recoveryAttempts: 12, recoveryBindRequestsSubmitted: 7, currentListenerServiceStarts: 0 },
+    });
+    const user = userEvent.setup();
+    render(<PaymentDetectionSettings />);
+    await user.click(screen.getByRole('button', { name: 'Restore payment detection' }));
+    expect(mocks.refreshDiagnostics).toHaveBeenCalledOnce();
+    expect(mocks.openNotificationAccessSettings).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Listener connected and active notifications scanned/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Review Android listener access' }));
+    expect(mocks.openNotificationAccessSettings).toHaveBeenCalledOnce();
+    mocks.refreshDiagnostics.mockImplementationOnce(async () => Object.assign(mocks.status, {
+      listenerConnected: true,
+      diagnostics: { lastRecoveryResult: 'RECONCILED', activeSnapshotReads: 1 },
+    }));
+    await user.click(screen.getByRole('button', { name: 'Verify restoration' }));
+    expect(await screen.findByText(/Listener connected and active notifications scanned/)).toBeInTheDocument();
+    expect(mocks.repairNotificationListener).not.toHaveBeenCalled();
+  });
+
   it('distinguishes disabled V2 service from background restrictions', () => {
     Object.assign(mocks.status, {
       requestedEnabled: true,
@@ -233,7 +260,7 @@ describe('PaymentDetectionSettings', () => {
     expect(mocks.openPaymentAlertSettings).toHaveBeenCalledOnce();
   });
 
-  it('offers Android access repair while a granted listener is reconnecting', async () => {
+  it('restores via fresh native health and never force-cycles a missing listener', async () => {
     Object.assign(mocks.status, {
       requestedEnabled: true,
       selectedPackages: ['com.google.android.apps.walletnfcrel'],
@@ -245,10 +272,16 @@ describe('PaymentDetectionSettings', () => {
     const user = userEvent.setup();
 
     render(<PaymentDetectionSettings />);
-    await user.click(screen.getByRole('button', { name: 'Repair listener now' }));
+    mocks.refreshDiagnostics.mockImplementationOnce(async () => Object.assign(mocks.status, {
+      listenerConnected: true,
+      diagnostics: { lastRecoveryResult: 'RECONCILED', activeSnapshotReads: 1 },
+    }));
+    await user.click(screen.getByRole('button', { name: 'Restore payment detection' }));
 
-    expect(mocks.repairNotificationListener).toHaveBeenCalledOnce();
+    expect(mocks.refreshDiagnostics).toHaveBeenCalledOnce();
+    expect(mocks.repairNotificationListener).not.toHaveBeenCalled();
     expect(mocks.openNotificationAccessSettings).not.toHaveBeenCalled();
+    expect(await screen.findByText(/Listener connected and active notifications scanned/)).toBeInTheDocument();
   });
 
   it('requires a one-time V2 listener upgrade for legacy Android grants', async () => {
@@ -530,7 +563,7 @@ describe('PaymentDetectionSettings', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(/counters below may be stale/i);
   });
 
-  it('offers explicit repair even when Android still reports the V2 listener connected', async () => {
+  it('offers a fresh scan without cycling a connected listener', async () => {
     Object.assign(mocks.status, {
       requestedEnabled: true,
       selectedPackages: ['com.google.android.apps.walletnfcrel'],
@@ -543,9 +576,13 @@ describe('PaymentDetectionSettings', () => {
     const user = userEvent.setup();
 
     render(<PaymentDetectionSettings />);
-    await user.click(screen.getByRole('button', { name: 'Repair listener' }));
+    mocks.refreshDiagnostics.mockResolvedValueOnce({
+      ...mocks.status, diagnostics: { lastRecoveryResult: 'RECONCILED', activeSnapshotReads: 1 },
+    });
+    await user.click(screen.getByRole('button', { name: 'Restore payment detection' }));
 
-    expect(mocks.repairNotificationListener).toHaveBeenCalledOnce();
+    expect(mocks.refreshDiagnostics).toHaveBeenCalledOnce();
+    expect(mocks.repairNotificationListener).not.toHaveBeenCalled();
   });
 
   it('keeps source selection as a separate affirmative control', async () => {
