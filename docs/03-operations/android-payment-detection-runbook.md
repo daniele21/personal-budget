@@ -161,8 +161,8 @@ Aura treats Android notification-access permission, the effective listener
 connection, listener-component generation, and Aura's payment-alert channel as
 separate states. The recovery worker no longer trusts `listenerConnected=true`
 by itself: every pass probes the live listener and reconciles a bounded active
-snapshot. If the probe is absent or fails, Aura cycles the effective component
-with Android's unbind/rebind APIs.
+snapshot. If the endpoint is absent, Aura requests binding only, subject to the
+native rate limiter. An existing unresponsive endpoint can be cycled.
 
 If the UI shows **Access upgrade needed**, the install still has only the
 original listener component grant. Use **Upgrade Android access** and enable
@@ -175,8 +175,12 @@ is asynchronous, so diagnostics must inspect the actual **Live notification
 listeners** section rather than treating any historical component mention in
 `dumpsys notification` as a live binding.
 
-If the UI shows **Active** but a real payment is missed, use **Repair listener**.
-That forces a V2 binding cycle even though Android still reports the grant.
+If a payment is missed, use **Restore payment detection** (or **Scan existing
+notifications** if a snapshot is already verified). It requests fresh native
+health checks through the existing coordinator and reports a verified result
+only when connected and a snapshot has been reconciled. It does not force-cycle
+a healthy listener. If Android does not bind, follow **Review Android listener
+access**, then **Verify restoration** after returning to Aura.
 Aura also performs a best-effort one-minute health heartbeat while the bound
 listener process is alive, plus foreground and WorkManager probes, so active
 selected notifications can be reconciled without waiting for a disconnect
@@ -194,8 +198,8 @@ replay duplicates.
 2. inspect whether the state is **Access upgrade needed**, **Reconnecting**,
    **Active**, or **Alerts blocked**;
 3. complete the one-time V2 access upgrade if requested;
-4. if the listener is reconnecting or appears stale while still Active, use
-   **Repair listener**;
+4. if the listener is reconnecting or appears stale, use **Restore payment
+   detection**, or **Scan existing notifications** if a snapshot is verified;
 5. confirm the supported payment app is selected;
 6. confirm **Aura payment alerts** is enabled; if blocked, open the dedicated
    Android channel settings from Aura;
