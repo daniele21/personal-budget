@@ -321,6 +321,23 @@ describe('Android security configuration', () => {
     expect(recoveryCommands).not.toMatch(/PRODUCTION_NAMESPACE|DEFAULT_DATABASE_NAME|TOTAL_DELETION|PaymentCandidateNotifier|NotificationListenerService|com\.getcapacitor/);
   });
 
+  it('keeps large IPC response probes fixed, synthetic and out of the release manifest', () => {
+    const probe = readProjectFile(
+      'android/app/src/debug/java/com/staituned/aura/paymentdetection/ipc/PaymentDetectorResponseProbe.kt',
+    );
+    const provider = readProjectFile(
+      'android/app/src/debug/java/com/staituned/aura/paymentdetection/ipc/PaymentDetectorIpcProbeProvider.kt',
+    );
+    const manifest = readProjectFile('android/app/src/main/AndroidManifest.xml');
+    expect(provider).toContain('PaymentDetectorResponseProbe.respond(method, arg, extras, ::reply)');
+    expect(probe).toContain('candidateFixture()');
+    expect(probe).toContain('recoveryFixture()');
+    expect(probe).toContain('memory.setProtect(OsConstants.PROT_READ)');
+    expect(probe).toContain('BUFFER_TOO_SMALL');
+    expect(probe).not.toMatch(/PaymentCandidateRepository|PaymentDetectionPrivacyStore|NotificationListenerService|com\.getcapacitor/);
+    expect(manifest).not.toContain('PaymentDetectorResponseProbe');
+  });
+
   it('keeps listener recovery verification emulator-only and redacted', () => {
     const packageManifest = JSON.parse(readProjectFile('package.json')) as {
       scripts: Record<string, string>;
