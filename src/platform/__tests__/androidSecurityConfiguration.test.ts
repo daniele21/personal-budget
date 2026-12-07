@@ -356,6 +356,26 @@ describe('Android security configuration', () => {
     expect(manifest).not.toContain('PaymentDetectorResponseProbe');
   });
 
+  it('routes remote candidate invalidation without a financial payload or exported receiver', () => {
+    const channel = readProjectFile(
+      'android/app/src/main/java/com/staituned/aura/paymentdetection/events/PaymentCandidateInvalidation.kt',
+    );
+    const bus = readProjectFile(
+      'android/app/src/main/java/com/staituned/aura/paymentdetection/events/PaymentCandidateEventBus.kt',
+    );
+    const plugin = readProjectFile('android/app/src/main/java/com/staituned/aura/PaymentDetectionPrivacyPlugin.kt');
+    expect(channel).toContain('Context.RECEIVER_NOT_EXPORTED');
+    expect(channel).toContain('Intent(action(app)).setPackage(app.packageName)');
+    expect(channel).toContain('Application.getProcessName() == app.packageName');
+    expect(channel).toContain('pending.compareAndSet(false, true)');
+    expect(channel).toContain('app.unregisterReceiver(receiver)');
+    expect(channel).not.toMatch(/putExtra|putExtras|PaymentCandidateRepository|PaymentDetectionPrivacyStore/);
+    expect(bus).toContain('PaymentCandidateInvalidation.signalFromDetector(context)');
+    expect(plugin).toContain('PaymentCandidateInvalidation.subscribe(context)');
+    expect(plugin).toContain('invalidationSubscription?.close()');
+    expect(plugin).toContain('JSObject().put("reason", "updated")');
+  });
+
   it('keeps listener recovery verification emulator-only and redacted', () => {
     const packageManifest = JSON.parse(readProjectFile('package.json')) as {
       scripts: Record<string, string>;

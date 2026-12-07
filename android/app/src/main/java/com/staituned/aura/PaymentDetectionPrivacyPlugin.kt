@@ -20,6 +20,7 @@ import com.staituned.aura.paymentdetection.bridge.PaymentDetectionBridgeMapper
 import com.staituned.aura.paymentdetection.bridge.PaymentDetectionBridgeValidator
 import com.staituned.aura.paymentdetection.events.PaymentCandidateChange
 import com.staituned.aura.paymentdetection.events.PaymentCandidateEventBus
+import com.staituned.aura.paymentdetection.events.PaymentCandidateInvalidation
 import com.staituned.aura.paymentdetection.service.PaymentDetectionNativeController
 
 @CapacitorPlugin(
@@ -34,6 +35,7 @@ import com.staituned.aura.paymentdetection.service.PaymentDetectionNativeControl
 class PaymentDetectionPrivacyPlugin : Plugin() {
     private lateinit var native: PaymentDetectionNativeController
     private val bridgeMapper = PaymentDetectionBridgeMapper()
+    private var invalidationSubscription: AutoCloseable? = null
     private val candidateChangeListener: (PaymentCandidateChange) -> Unit = { change ->
         notifyListeners(
             CANDIDATE_CHANGED_EVENT,
@@ -49,9 +51,16 @@ class PaymentDetectionPrivacyPlugin : Plugin() {
         native = PaymentDetectionNativeController(context)
         native.initialize()
         PaymentCandidateEventBus.addListener(candidateChangeListener)
+        invalidationSubscription = PaymentCandidateInvalidation.subscribe(context) {
+            // The JS subscriber already treats every event as a full re-read.
+            // Never fabricate a candidate ID for a remote invalidation.
+            notifyListeners(CANDIDATE_CHANGED_EVENT, JSObject().put("reason", "updated"))
+        }
     }
 
     override fun handleOnDestroy() {
+        invalidationSubscription?.close()
+        invalidationSubscription = null
         PaymentCandidateEventBus.removeListener(candidateChangeListener)
         super.handleOnDestroy()
     }

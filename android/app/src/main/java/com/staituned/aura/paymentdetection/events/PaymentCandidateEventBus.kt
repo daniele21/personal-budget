@@ -1,5 +1,6 @@
 package com.staituned.aura.paymentdetection.events
 
+import android.content.Context
 import java.util.concurrent.CopyOnWriteArraySet
 
 internal enum class PaymentCandidateChangeReason(val bridgeValue: String) {
@@ -26,9 +27,12 @@ internal object PaymentCandidateEventBus {
         listeners -= listener
     }
 
-    fun publish(change: PaymentCandidateChange) {
+    fun publish(context: Context, change: PaymentCandidateChange) {
         listeners.forEach { listener ->
             runCatching { listener(change) }
         }
+        // Keep detailed events within the owning process. Only a content-free
+        // invalidation is delivered when the detector runs outside the UI.
+        PaymentCandidateInvalidation.signalFromDetector(context)
     }
 }

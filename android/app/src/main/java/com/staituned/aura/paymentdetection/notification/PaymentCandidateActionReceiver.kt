@@ -36,6 +36,7 @@ class PaymentCandidateActionReceiver : BroadcastReceiver() {
             try {
                 PaymentCandidateRepository(context).ignore(candidateId)
                 PaymentCandidateEventBus.publish(
+                    context,
                     PaymentCandidateChange(
                         PaymentCandidateChangeReason.IGNORED,
                         candidateId,

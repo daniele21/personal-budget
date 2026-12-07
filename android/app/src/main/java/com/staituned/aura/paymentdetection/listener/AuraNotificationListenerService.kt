@@ -290,6 +290,7 @@ abstract class BaseAuraNotificationListenerService :
             when (persistenceResult) {
                 is CandidatePersistenceResult.Created -> {
                     PaymentCandidateEventBus.publish(
+                        applicationContext,
                         PaymentCandidateChange(
                             PaymentCandidateChangeReason.CREATED,
                             persistenceResult.candidateId,
@@ -306,6 +307,7 @@ abstract class BaseAuraNotificationListenerService :
                 }
                 is CandidatePersistenceResult.Updated -> {
                     PaymentCandidateEventBus.publish(
+                        applicationContext,
                         PaymentCandidateChange(
                             PaymentCandidateChangeReason.UPDATED,
                             persistenceResult.candidateId,
