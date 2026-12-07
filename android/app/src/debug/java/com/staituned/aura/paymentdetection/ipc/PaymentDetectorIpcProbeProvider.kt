@@ -8,7 +8,11 @@ import android.os.Binder
 import android.os.Bundle
 import android.os.Process
 import android.os.SharedMemory
+import com.staituned.aura.paymentdetection.data.CandidateStatus
 import com.staituned.aura.paymentdetection.data.NativePurgeReason
+import com.staituned.aura.paymentdetection.data.PaymentCandidateRepository
+import com.staituned.aura.paymentdetection.domain.PaymentDetectionResult
+import com.staituned.aura.paymentdetection.domain.PaymentMatchTier
 import com.staituned.aura.paymentdetection.data.PaymentCandidateDatabaseProvider
 import com.staituned.aura.paymentdetection.data.WrongPaymentDetectorStorageProcessException
 import com.staituned.aura.paymentdetection.data.PaymentDetectionPrivacyStore
@@ -20,7 +24,7 @@ import com.staituned.aura.paymentdetection.data.PaymentDetectionSettingsStore
  * The production listener, controller, workers and storage remain in their
  * original process. Only this process may touch its synthetic namespace.
  * No caller-supplied owner ID, package, notification or candidate data.
- * The read-only payload command validates bounded synthetic recovery IDs.
+ * Bounded recovery IDs may be applied only to the separate synthetic repository.
  */
 class PaymentDetectorIpcProbeProvider : ContentProvider() {
     override fun onCreate(): Boolean = true
@@ -33,6 +37,9 @@ class PaymentDetectorIpcProbeProvider : ContentProvider() {
         // storage. It returns only a count, not the transferred identifiers.
         if (method == "validateRecoveryIds") {
             return validateRecoveryIds(arg, extras)
+        }
+        if (method == "recoverSyntheticAcceptance") {
+            return recoverSyntheticAcceptance(arg, extras)
         }
 
         // Synthetic state commands accept only a fixed version field.
@@ -83,6 +90,49 @@ class PaymentDetectorIpcProbeProvider : ContentProvider() {
         }
     }
 
+    // Validate the complete descriptor before opening the synthetic repository.
+    // Once delivered, a mutation is never automatically replayed by the caller.
+    private fun recoverSyntheticAcceptance(arg: String?, extras: Bundle?): Bundle {
+        val ids = try {
+            val payload = extras?.getParcelable("payload", SharedMemory::class.java)
+                ?: return reply("INVALID_REQUEST")
+            payload.use { memory ->
+                if (
+                    arg != null ||
+                    extras.keySet() != setOf("version", "payload") ||
+                    extras.getInt("version", -1) != VERSION
+                ) {
+                    return reply("INVALID_REQUEST")
+                }
+                PaymentRecoveryIpcPayload.decode(memory)
+            }
+        } catch (_: Exception) {
+            return reply("INVALID_REQUEST")
+        }
+        val identity = Binder.clearCallingIdentity()
+        try {
+            return synchronized(PaymentDetectorIsolatedProbeState.lock) {
+                try {
+                    val appContext = checkNotNull(context).applicationContext
+                    val owner = PaymentDetectionPrivacyStore(appContext, namespace = NAMESPACE)
+                    if (!owner.hasActiveOwner()) return@synchronized reply("OWNER_REQUIRED")
+                    val repository = PaymentCandidateRepository(
+                        appContext, owner, databaseName = owner.candidateDatabaseName,
+                    )
+                    val recovery = repository.recoverAccepting(ids)
+                    reply("OK").apply {
+                        putInt("completedCount", recovery.completedCandidateIds.size)
+                        putInt("returnedCount", recovery.returnedToPendingCandidateIds.size)
+                    }
+                } catch (_: RuntimeException) {
+                    reply("FAILED")
+                }
+            }
+        } finally {
+            Binder.restoreCallingIdentity(identity)
+        }
+    }
+
     private fun execute(method: String): Bundle {
         val appContext = checkNotNull(context).applicationContext
         val owner = PaymentDetectionPrivacyStore(
@@ -101,6 +151,35 @@ class PaymentDetectorIpcProbeProvider : ContentProvider() {
                     putBoolean("databaseDenied", denied {
                         PaymentCandidateDatabaseProvider.get(appContext)
                     })
+                }
+            }
+            "prepareAcceptanceRecovery" -> {
+                // A fixed synthetic fixture; no real source, alert or database.
+                owner.purge(NativePurgeReason.LOCAL_RESET)
+                PaymentDetectorIsolatedProbeState.clearReceipt(appContext)
+                owner.registerOwner(SYNTHETIC_OWNER)
+                val repository = PaymentCandidateRepository(
+                    appContext, owner, databaseName = owner.candidateDatabaseName,
+                )
+                val first = repository.persist(syntheticCandidate(1234L), "ipc-recovery-first")
+                val second = repository.persist(syntheticCandidate(4321L), "ipc-recovery-second")
+                val reservation = repository.beginAcceptance(first.candidateId)
+                repository.beginAcceptance(second.candidateId)
+                return reply("OK").apply {
+                    // This is a generated synthetic UUID, not a financial identifier.
+                    putString("syntheticReservedId", reservation.reservedTransactionId)
+                }
+            }
+            "acceptanceRecoveryState" -> {
+                if (!owner.hasActiveOwner()) return reply("OWNER_REQUIRED")
+                val repository = PaymentCandidateRepository(
+                    appContext, owner, databaseName = owner.candidateDatabaseName,
+                )
+                val entities = repository.entitiesForActiveOwner()
+                return reply("OK").apply {
+                    putInt("accepting", entities.count { it.status == CandidateStatus.ACCEPTING.storageValue })
+                    putInt("accepted", entities.count { it.status == CandidateStatus.ACCEPTED.storageValue })
+                    putInt("pending", entities.count { it.status == CandidateStatus.PENDING.storageValue })
                 }
             }
             "register" -> owner.registerOwner(SYNTHETIC_OWNER)
@@ -139,6 +218,18 @@ class PaymentDetectorIpcProbeProvider : ContentProvider() {
             putBoolean("syntheticSelected", settings?.selectedPackages == setOf(SYNTHETIC_SOURCE))
         }
     }
+
+    private fun syntheticCandidate(amount: Long) = PaymentDetectionResult.Candidate(
+        tier = PaymentMatchTier.EXACT,
+        sourceAppId = "aura-synthetic-source",
+        operationType = "card_payment",
+        amountMinorUnits = amount,
+        currency = "EUR",
+        merchant = null,
+        occurredAtEpochMillis = System.currentTimeMillis(),
+        matchedRuleId = "synthetic-wallet-card-payment-v1",
+        ruleVersion = "synthetic-wallet-v1",
+    )
 
     private fun denied(operation: () -> Unit): Boolean =
         try {
@@ -189,6 +280,7 @@ class PaymentDetectorIpcProbeProvider : ContentProvider() {
         private val COMMANDS = setOf(
             "status", "register", "enable", "disable", "purge",
             "prepareListener", "checkProductionStorageBoundary",
+            "prepareAcceptanceRecovery", "acceptanceRecoveryState",
         )
     }
 }

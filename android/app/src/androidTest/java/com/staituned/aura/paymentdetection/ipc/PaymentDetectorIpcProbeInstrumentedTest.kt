@@ -133,6 +133,69 @@ class PaymentDetectorIpcProbeInstrumentedTest {
     }
 
     @Test
+    fun completeRecoveryPayloadReconcilesSyntheticRepositoryAtomically() {
+        fun recover(payload: SharedMemory, version: Int = 1): Bundle =
+            connect().use { client ->
+                checkNotNull(client.call("recoverSyntheticAcceptance", null, Bundle().apply {
+                    putInt("version", version)
+                    putParcelable("payload", payload)
+                }))
+            }
+
+        fun assertCounts(accepting: Int, accepted: Int, pending: Int) {
+            val state = request("acceptanceRecoveryState")
+            assertEquals("OK", state.getString("status"))
+            assertNotEquals(Process.myPid(), state.getInt("pid"))
+            assertEquals(accepting, state.getInt("accepting"))
+            assertEquals(accepted, state.getInt("accepted"))
+            assertEquals(pending, state.getInt("pending"))
+        }
+
+        try {
+            assertEquals("OK", request("purge").getString("status"))
+            PaymentRecoveryIpcPayload.encode(emptyList()).use {
+                assertEquals("OWNER_REQUIRED", recover(it).getString("status"))
+            }
+            val fixture = request("prepareAcceptanceRecovery")
+            assertEquals("OK", fixture.getString("status"))
+            assertNotEquals(Process.myPid(), fixture.getInt("pid"))
+            val reserved = checkNotNull(fixture.getString("syntheticReservedId"))
+            assertCounts(accepting = 2, accepted = 0, pending = 0)
+
+            PaymentRecoveryIpcPayload.encode(emptyList()).use {
+                assertEquals("INVALID_REQUEST", recover(it, version = 2).getString("status"))
+            }
+            SharedMemory.create("aura-invalid-recovery", 8).use {
+                val mapping = it.mapReadWrite()
+                try {
+                    mapping.putInt(0x41555231)
+                    mapping.putInt(10_001)
+                } finally {
+                    SharedMemory.unmap(mapping)
+                }
+                assertEquals("INVALID_REQUEST", recover(it).getString("status"))
+            }
+            assertCounts(accepting = 2, accepted = 0, pending = 0)
+
+            // Put the one matching UUID last, so truncation would fail the test.
+            val ids = List(9_999) { index ->
+                "00000000-0000-4000-8000-${index.toString(16).padStart(12, '0')}"
+            } + reserved
+            PaymentRecoveryIpcPayload.encode(ids).use {
+                assertEquals(160_008, it.size)
+                val result = recover(it)
+                assertEquals("OK", result.getString("status"))
+                assertEquals(1, result.getInt("completedCount"))
+                assertEquals(1, result.getInt("returnedCount"))
+            }
+            // Fresh client reads durable state, rather than replaying mutation.
+            assertCounts(accepting = 0, accepted = 1, pending = 1)
+        } finally {
+            assertEquals("OK", request("purge").getString("status"))
+        }
+    }
+
+    @Test
     fun privateRemoteCommandsRejectInvalidInputAndRecoverAfterRemoteDeath() {
         val info = checkNotNull(context.packageManager.resolveContentProvider(authority, 0))
         assertFalse(info.exported)
