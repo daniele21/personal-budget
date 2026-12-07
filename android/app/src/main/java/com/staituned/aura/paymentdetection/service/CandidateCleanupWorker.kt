@@ -8,29 +8,18 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.Worker
 import androidx.work.WorkerParameters
-import com.staituned.aura.paymentdetection.data.PaymentCandidateRepository
-import com.staituned.aura.paymentdetection.data.PaymentDetectionPrivacyStore
 import java.util.concurrent.TimeUnit
 
 class CandidateCleanupWorker(
     appContext: Context,
     workerParameters: WorkerParameters,
 ) : Worker(appContext, workerParameters) {
-    override fun doWork(): Result {
-        val privacyStore = PaymentDetectionPrivacyStore(applicationContext)
-        if (!privacyStore.hasActiveOwner()) return Result.success()
-        return try {
-            PaymentCandidateRepository(
-                context = applicationContext,
-                privacyStore = privacyStore,
-            ).cleanup()
-            Result.success()
-        } catch (_: RuntimeException) {
-            // Fail closed. WorkManager records only the failed job state; no
-            // candidate data or exception message is emitted.
-            Result.failure()
+    override fun doWork(): Result =
+        when (PaymentDetectorMaintenanceCommands(applicationContext).cleanupCandidates()) {
+            CandidateCleanupOutcome.COMPLETED -> Result.success()
+            CandidateCleanupOutcome.UNAVAILABLE -> Result.retry()
+            CandidateCleanupOutcome.FAILED -> Result.failure()
         }
-    }
 }
 
 object CandidateCleanupScheduler {
