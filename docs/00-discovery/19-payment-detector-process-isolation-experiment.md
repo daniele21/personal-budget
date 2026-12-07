@@ -71,6 +71,23 @@ counts, never notification content or candidate IDs. The experiment is
 emulator-only, cleans up its own synthetic namespace and does not prove
 production V2/WorkManager/bridge integration or Samsung reliability.
 
+## Third experiment: atomic acceptance recovery over private IPC
+
+A dedicated debug storage command boundary enforces the isolated process,
+fixed synthetic namespace and shared listener lock. The provider remains a
+transport adapter without direct candidate repository access. The existing
+full-size recovery-ID descriptor is applied to the real
+encrypted repository in the synthetic namespace only. A fixed synthetic
+fixture creates two accepting candidates; the caller sends 10,000 validated
+UUIDs, including one reserved transaction ID. The repository's existing
+transaction completes one candidate and returns the other to pending. A
+fresh private client reads aggregate persisted state. Malformed descriptors
+and versions must leave both reservations untouched, and missing owner
+rejects mutation. No production candidate data, alerts or raw notification
+content is used. Responses contain counts (and one synthetic reservation UUID
+for test setup); the production recovery-result and candidate-list response
+transport remain unresolved. No automatic replay after a lost response.
+
 ## Production integration contract (not implemented)
 
 | Boundary | Required ownership / behavior |
@@ -78,7 +95,7 @@ production V2/WorkManager/bridge integration or Samsung reliability.
 | UI adapter | Retain the current 19 bridge methods, payload and error contract. No direct storage or listener runtime access. Launch permission/settings UI locally. |
 | Detector process | Existing V2 and legacy components, native command controller, settings, privacy/purge journal, Room provider, event publisher, listener runtime, access migration preference and candidate alert actions share one process. No cross-process SharedPreferences or Room close/delete race. |
 | Private IPC | Non-exported same-UID endpoint; explicit versioned allowlist, strict validation on server, bounded payloads, off-main calls, bounded waits and clear disconnect/error mapping. No arbitrary command reflection. A timeout does not cancel a delivered mutation; read/reconcile before retry. |
-| Candidate transport | Current pending list has no SQL limit and recoverAcceptance accepts up to 10,000 transaction IDs. Do not copy these wholesale into a single Binder Bundle or silently truncate; use bounded pagination or private descriptor transport while preserving atomic acceptance semantics. The debug recovery-ID transport proof covers request size only; candidate responses remain open. |
+| Candidate transport | Current pending list has no SQL limit and recoverAcceptance accepts up to 10,000 transaction IDs. Do not copy these wholesale into a single Binder Bundle or silently truncate; use bounded pagination or private descriptor transport while preserving atomic acceptance semantics. The debug recovery-ID transport and atomic synthetic repository proof cover requests; candidate and recovery-result responses remain open. |
 | Recovery and cleanup | WorkManager stays with one scheduler owner in the default process unless explicitly migrated using supported multiprocess configuration. Workers route detector operations through IPC, never open detector storage locally. On disconnect, retry according to existing policy; do not treat transport failure as opt-out. |
 | Events | Same-process event bus remains inside detector. Notify UI of invalidation without raw financial data; UI re-reads on resume or reattachment. Preserve candidate acceptance and owner-change semantics. |
 | Diagnostics | Use detector-specific process identity and observed framework callbacks, not UI process age or UI-local counters. Distinguish IPC unavailable, missing bind, and connected snapshot evidence. |
