@@ -29,6 +29,10 @@ class PaymentDetectorIpcProbeProvider : ContentProvider() {
         if (Binder.getCallingUid() != Process.myUid()) {
             throw SecurityException("Private detector IPC.")
         }
+        // Fixed synthetic response fixtures, no storage or real payment data.
+        if (method == "candidateResponseProbe" || method == "recoveryResponseProbe") {
+            return PaymentDetectorResponseProbe.respond(method, arg, extras, ::reply)
+        }
         // The large recovery payload probe is read-only and never accesses
         // storage. It returns only a count, not the transferred identifiers.
         if (method == "validateRecoveryIds") {
