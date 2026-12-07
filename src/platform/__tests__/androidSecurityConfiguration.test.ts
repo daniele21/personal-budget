@@ -147,6 +147,15 @@ describe('Android security configuration', () => {
     const recoveryWorker = readProjectFile(
       'android/app/src/main/java/com/staituned/aura/paymentdetection/service/PaymentListenerRecoveryWorker.kt',
     );
+    const recoveryCoordinator = readProjectFile(
+      'android/app/src/main/java/com/staituned/aura/paymentdetection/service/PaymentListenerRecoveryCoordinator.kt',
+    );
+    const maintenanceCommands = readProjectFile(
+      'android/app/src/main/java/com/staituned/aura/paymentdetection/service/PaymentDetectorMaintenanceCommands.kt',
+    );
+    const cleanupWorker = readProjectFile(
+      'android/app/src/main/java/com/staituned/aura/paymentdetection/service/CandidateCleanupWorker.kt',
+    );
     const gate = readProjectFile(
       'android/app/src/main/java/com/staituned/aura/paymentdetection/listener/PaymentNotificationGate.kt',
     );
@@ -231,15 +240,24 @@ describe('Android security configuration', () => {
     expect(recoveryWorker).toContain('PeriodicWorkRequestBuilder<PaymentListenerRecoveryWorker>');
     expect(recoveryWorker).toContain('15,');
     expect(recoveryWorker).toContain('TimeUnit.MINUTES');
-    expect(recoveryWorker).toContain('settings.requestedEnabled');
-    expect(recoveryWorker).toContain('synchronizeComponentLifecycle');
-    expect(recoveryWorker).toContain('PaymentDetectionListenerRuntime.retireBinding');
-    expect(recoveryWorker).toContain('PaymentDetectionListenerRuntime.armHealthHeartbeat');
-    expect(recoveryWorker).toContain('PaymentDetectionListenerRuntime.probeAndReconcile');
-    expect(recoveryWorker).toContain('forceRebindIfGranted()');
-    expect(recoveryWorker).toContain('PaymentListenerProbeResult.MISSED_CALLBACK_RECOVERED');
-    expect(recoveryWorker).toContain('RECONCILED_AND_REBIND_REQUESTED');
-    expect(recoveryWorker).not.toContain('PaymentDetectionListenerRuntime.isConnected()');
+    expect(recoveryCoordinator).toContain('settings.requestedEnabled');
+    expect(recoveryCoordinator).toContain('synchronizeComponentLifecycle');
+    expect(recoveryCoordinator).toContain('PaymentDetectionListenerRuntime.retireBinding');
+    expect(recoveryCoordinator).toContain('PaymentDetectionListenerRuntime.armHealthHeartbeat');
+    expect(recoveryCoordinator).toContain('PaymentDetectionListenerRuntime.probeAndReconcile');
+    expect(recoveryCoordinator).toContain('forceRebindIfGranted()');
+    expect(recoveryCoordinator).toContain('PaymentListenerProbeResult.MISSED_CALLBACK_RECOVERED');
+    expect(recoveryCoordinator).toContain('RECONCILED_AND_REBIND_REQUESTED');
+    expect(recoveryCoordinator).not.toContain('PaymentDetectionListenerRuntime.isConnected()');
+    expect(recoveryWorker).not.toMatch(/PaymentDetectionPrivacyStore|PaymentDetectionSettingsStore|PaymentDetectionListenerRuntime/);
+    expect(cleanupWorker).not.toMatch(/PaymentCandidateRepository|PaymentDetectionPrivacyStore/);
+    expect(recoveryWorker).toContain('PaymentDetectorMaintenanceCommands(applicationContext).recoverListener()');
+    expect(recoveryWorker).toContain('PaymentDetectorMaintenanceCommands(appContext).recoveryScheduling()');
+    expect(cleanupWorker).toContain('PaymentDetectorMaintenanceCommands(applicationContext).cleanupCandidates()');
+    expect(cleanupWorker).toContain('CandidateCleanupOutcome.UNAVAILABLE -> Result.retry()');
+    expect(maintenanceCommands).toContain('PaymentListenerRecoveryCoordinator(context).recoverNow()');
+    expect(maintenanceCommands).toContain('PaymentCandidateRepository(context = context, privacyStore = privacyStore).cleanup()');
+    expect(maintenanceCommands).not.toMatch(/import androidx\.work|com\.getcapacitor/);
     expect(gate).toContain('?.shutdown()');
     expect(gate).toContain('RejectedExecutionException');
     expect(gate).not.toContain('shutdownNow()');
