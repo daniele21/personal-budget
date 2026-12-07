@@ -73,7 +73,10 @@ production V2/WorkManager/bridge integration or Samsung reliability.
 
 ## Third experiment: atomic acceptance recovery over private IPC
 
-The existing full-size recovery-ID descriptor is now applied to the real
+A dedicated debug storage command boundary enforces the isolated process,
+fixed synthetic namespace and shared listener lock. The provider remains a
+transport adapter without direct candidate repository access. The existing
+full-size recovery-ID descriptor is applied to the real
 encrypted repository in the synthetic namespace only. A fixed synthetic
 fixture creates two accepting candidates; the caller sends 10,000 validated
 UUIDs, including one reserved transaction ID. The repository's existing

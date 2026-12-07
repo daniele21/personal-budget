@@ -309,6 +309,16 @@ describe('Android security configuration', () => {
     expect(isolated).toContain('databaseName = owner.candidateDatabaseName');
     expect(isolated).not.toContain('PaymentCandidateNotifier');
     expect(probe).not.toMatch(/PaymentCandidateRepository|NotificationListenerService|com\.getcapacitor/);
+    const recoveryCommands = readProjectFile(
+      'android/app/src/debug/java/com/staituned/aura/paymentdetection/ipc/SyntheticAcceptanceRecoveryCommands.kt',
+    );
+    expect(probe).toContain('SyntheticAcceptanceRecoveryCommands(appContext)');
+    expect(recoveryCommands).toContain('Application.getProcessName() ==');
+    expect(recoveryCommands).toContain(':payment_detector_ipc_probe');
+    expect(recoveryCommands).toContain('namespace = PaymentDetectorIsolatedProbeState.NAMESPACE');
+    expect(recoveryCommands).toContain('databaseName = owner.candidateDatabaseName');
+    expect(recoveryCommands).toContain('synchronized(PaymentDetectorIsolatedProbeState.lock)');
+    expect(recoveryCommands).not.toMatch(/PRODUCTION_NAMESPACE|DEFAULT_DATABASE_NAME|TOTAL_DELETION|PaymentCandidateNotifier|NotificationListenerService|com\.getcapacitor/);
   });
 
   it('keeps listener recovery verification emulator-only and redacted', () => {
