@@ -134,6 +134,7 @@ internal class PaymentDetectionNativeController(context: Context) {
         candidateRepository.ignore(candidateId)
         candidateNotifier.cancel(candidateId)
         PaymentCandidateEventBus.publish(
+            context,
             PaymentCandidateChange(PaymentCandidateChangeReason.IGNORED, candidateId),
         )
     }
@@ -148,6 +149,7 @@ internal class PaymentDetectionNativeController(context: Context) {
         )
         candidateNotifier.cancel(candidateId)
         PaymentCandidateEventBus.publish(
+            context,
             PaymentCandidateChange(PaymentCandidateChangeReason.DELETED, candidateId),
         )
     }
@@ -157,11 +159,13 @@ internal class PaymentDetectionNativeController(context: Context) {
             recovery.completedCandidateIds.forEach { candidateId ->
                 candidateNotifier.cancel(candidateId)
                 PaymentCandidateEventBus.publish(
+                    context,
                     PaymentCandidateChange(PaymentCandidateChangeReason.DELETED, candidateId),
                 )
             }
             recovery.returnedToPendingCandidateIds.forEach { candidateId ->
                 PaymentCandidateEventBus.publish(
+                    context,
                     PaymentCandidateChange(PaymentCandidateChangeReason.UPDATED, candidateId),
                 )
             }
@@ -171,6 +175,7 @@ internal class PaymentDetectionNativeController(context: Context) {
         val deletedCount = candidateRepository.deleteAllForOwner()
         candidateNotifier.cancelAll()
         PaymentCandidateEventBus.publish(
+            context,
             PaymentCandidateChange(PaymentCandidateChangeReason.DELETED, null),
         )
         return deletedCount

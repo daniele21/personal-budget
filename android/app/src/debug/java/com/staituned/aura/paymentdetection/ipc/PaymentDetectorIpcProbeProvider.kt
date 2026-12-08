@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.os.Process
 import android.os.SharedMemory
 import com.staituned.aura.paymentdetection.data.NativePurgeReason
+import com.staituned.aura.paymentdetection.events.PaymentCandidateInvalidation
 import com.staituned.aura.paymentdetection.data.PaymentCandidateDatabaseProvider
 import com.staituned.aura.paymentdetection.data.WrongPaymentDetectorStorageProcessException
 import com.staituned.aura.paymentdetection.data.PaymentDetectionPrivacyStore
@@ -131,6 +132,11 @@ class PaymentDetectorIpcProbeProvider : ContentProvider() {
 
     private fun execute(method: String): Bundle {
         val appContext = checkNotNull(context).applicationContext
+        if (method == "emitCandidateInvalidation") {
+            // Fixed, content-free debug command. Does not access any owner.
+            repeat(100) { PaymentCandidateInvalidation.signalFromDetector(appContext) }
+            return reply("OK")
+        }
         val owner = PaymentDetectionPrivacyStore(
             context = appContext,
             namespace = NAMESPACE,
@@ -250,7 +256,7 @@ class PaymentDetectorIpcProbeProvider : ContentProvider() {
         private val COMMANDS = setOf(
             "status", "register", "enable", "disable", "purge",
             "prepareListener", "checkProductionStorageBoundary",
-            "prepareAcceptanceRecovery", "acceptanceRecoveryState",
+            "prepareAcceptanceRecovery", "acceptanceRecoveryState", "emitCandidateInvalidation",
         )
     }
 }
