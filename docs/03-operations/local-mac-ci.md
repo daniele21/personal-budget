@@ -24,9 +24,10 @@ Vite server. It never uses Play Console, a real signing key or ADB.
 | API 36 instrumentation and listener recovery on emulator | Not run; hosted gate remains required |
 
 A Mac PASS covers only the four reported host gate markers on the exact source
-SHA. It does not imply instrumentation or release qualification. Keep
-`internal-testing-preflight.yml` and Google Play qualification unchanged until
-actual equivalent gate coverage is demonstrated. No release artifact is
+SHA. It does not imply instrumentation or release qualification. The hosted preflight may select risk gates and parallelize browser execution
+as documented in [CI validation economics](./ci-validation-economics.md).
+The Mac lane remains complete; do not use it to replace a required hosted
+emulator or full exact-main Play qualification gate without equivalent proof. No release artifact is
 published. The central source-token must have source-read and commit-status
 write permission for Aura; a successful dispatch is not a test result.
 

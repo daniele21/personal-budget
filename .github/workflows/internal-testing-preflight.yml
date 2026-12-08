@@ -25,8 +25,51 @@ env:
   VITE_FIRESTORE_DATABASE_ID: "(default)"
 
 jobs:
-  web:
-    name: Web regression and E2E
+  scope:
+    name: Select validation gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      profile: ${{ steps.select.outputs.profile }}
+      regression: ${{ steps.select.outputs.regression }}
+      browser: ${{ steps.select.outputs.browser }}
+      android_host: ${{ steps.select.outputs.android_host }}
+      android_release: ${{ steps.select.outputs.android_release }}
+      android_emulator: ${{ steps.select.outputs.android_emulator }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Test validation selector
+        run: node --test .github/ci/select-validation.test.mjs
+      - name: Select exact candidate gates
+        id: select
+        shell: bash
+        env:
+          HEAD_SHA: ${{ github.sha }}
+          PUSH_BASE: ${{ github.event.before }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          # The release workflow consumes a successful full main push run.
+          # Manual runs also remain full; do not silently narrow release proof.
+          if [[ "$REF_NAME" == refs/heads/main || "$EVENT_NAME" != push ]]; then
+            base="${PUSH_BASE:-$HEAD_SHA}"
+            node .github/ci/select-validation.mjs --base "$base" --head "$HEAD_SHA" --full --github-output
+          else
+            base="$(git rev-parse --verify refs/remotes/origin/main 2>/dev/null || true)"
+            node .github/ci/select-validation.mjs --base "$base" --head "$HEAD_SHA" --github-output
+          fi
+
+  web-regression:
+    name: Web regression
+    needs: scope
+    if: needs.scope.outputs.regression == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -46,13 +89,73 @@ jobs:
       - run: npm ci
       - name: Regression
         run: npm run test:regression
-      - name: Install Playwright browsers
+
+  web-e2e:
+    name: Browser E2E shard ${{ matrix.shard }}/2
+    needs: scope
+    if: needs.scope.outputs.browser == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      VITE_FIREBASE_API_KEY: AIzaSyA1234567890abcdefghijklmnopqrstuv
+      VITE_FIREBASE_AUTH_DOMAIN: aura-ci.invalid
+      VITE_FIREBASE_PROJECT_ID: aura-ci
+      VITE_FIREBASE_STORAGE_BUCKET: aura-ci.invalid
+      VITE_FIREBASE_MESSAGING_SENDER_ID: "100000000002"
+      VITE_FIREBASE_APP_ID: "1:100000000002:web:0000000000000001"
+      VITE_FIRESTORE_DATABASE_ID: "(default)"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: Cache pinned Playwright browser binaries
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
+      - name: Install Playwright browsers and system dependencies
         run: npx playwright install --with-deps chromium webkit
       - name: Browser E2E
-        run: npm run test:e2e
+        run: npm run test:e2e -- --shard=${{ matrix.shard }}/2
+
+  web:
+    # Preserve the existing check name while the browser execution is sharded.
+    name: Web regression and E2E
+    needs: [scope, web-regression, web-e2e]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SCOPE_RESULT: ${{ needs.scope.result }}
+      REGRESSION_REQUIRED: ${{ needs.scope.outputs.regression }}
+      REGRESSION_RESULT: ${{ needs.web-regression.result }}
+      BROWSER_REQUIRED: ${{ needs.scope.outputs.browser }}
+      BROWSER_RESULT: ${{ needs.web-e2e.result }}
+    steps:
+      - name: Verify selected web gates
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$SCOPE_RESULT" == success ]]
+          verify() {
+            if [[ "$1" == true ]]; then [[ "$2" == success ]];
+            elif [[ "$1" == false ]]; then [[ "$2" == skipped ]];
+            else return 1; fi
+          }
+          verify "$REGRESSION_REQUIRED" "$REGRESSION_RESULT"
+          verify "$BROWSER_REQUIRED" "$BROWSER_RESULT"
 
   android-host:
     name: Android JVM and lint
+    needs: scope
+    if: needs.scope.outputs.android_host == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
@@ -142,6 +245,8 @@ jobs:
 
   android-release-smoke:
     name: Android release smoke
+    needs: scope
+    if: needs.scope.outputs.android_release == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
@@ -251,6 +356,8 @@ jobs:
 
   android-emulator:
     name: Android API 36 instrumentation and listener recovery
+    needs: scope
+    if: needs.scope.outputs.android_emulator == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 50
     env:
@@ -375,3 +482,33 @@ jobs:
         run: npm run android:test:instrumentation
       - name: Listener background recovery
         run: npm run android:verify:listener-recovery -- --qualify-actual-topology
+
+  validation-result:
+    name: Selected validation gates
+    needs: [scope, web, android-host, android-release-smoke, android-emulator]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SCOPE_RESULT: ${{ needs.scope.result }}
+      WEB_RESULT: ${{ needs.web.result }}
+      HOST_REQUIRED: ${{ needs.scope.outputs.android_host }}
+      HOST_RESULT: ${{ needs.android-host.result }}
+      RELEASE_REQUIRED: ${{ needs.scope.outputs.android_release }}
+      RELEASE_RESULT: ${{ needs.android-release-smoke.result }}
+      EMULATOR_REQUIRED: ${{ needs.scope.outputs.android_emulator }}
+      EMULATOR_RESULT: ${{ needs.android-emulator.result }}
+    steps:
+      - name: Verify every selected gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$SCOPE_RESULT" == success && "$WEB_RESULT" == success ]]
+          verify() {
+            if [[ "$1" == true ]]; then [[ "$2" == success ]];
+            elif [[ "$1" == false ]]; then [[ "$2" == skipped ]];
+            else return 1; fi
+          }
+          verify "$HOST_REQUIRED" "$HOST_RESULT"
+          verify "$RELEASE_REQUIRED" "$RELEASE_RESULT"
+          verify "$EMULATOR_REQUIRED" "$EMULATOR_RESULT"
