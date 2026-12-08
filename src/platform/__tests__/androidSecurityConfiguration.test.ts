@@ -376,6 +376,30 @@ describe('Android security configuration', () => {
     expect(plugin).toContain('JSObject().put("reason", "updated")');
   });
 
+  it('keeps the maintenance IPC endpoint fixed, private and bounded', () => {
+    const client = readProjectFile(
+      'android/app/src/main/java/com/staituned/aura/paymentdetection/ipc/PaymentDetectorMaintenanceIpcClient.kt',
+    );
+    const protocol = readProjectFile(
+      'android/app/src/main/java/com/staituned/aura/paymentdetection/ipc/PaymentDetectorMaintenanceProtocol.kt',
+    );
+    const bounded = readProjectFile(
+      'android/app/src/main/java/com/staituned/aura/paymentdetection/ipc/BoundedDetectorCall.kt',
+    );
+    expect(client).toContain('acquireUnstableContentProviderClient(authority)');
+    expect(client).toContain('provider.exported || provider.grantUriPermissions');
+    expect(client).toContain('provider.applicationInfo.uid != app.applicationInfo.uid');
+    expect(client).toContain('Looper.myLooper() == Looper.getMainLooper()');
+    expect(client).toContain('RecoverySchedulingDecision.PRESERVE_EXISTING');
+    expect(client).toContain('CandidateCleanupOutcome.UNAVAILABLE');
+    expect(client).not.toMatch(/PaymentCandidateRepository|PaymentDetectionPrivacyStore|PaymentDetectionSettingsStore/);
+    expect(protocol).toContain('Binder.getCallingUid() != Process.myUid()');
+    expect(protocol).toContain('extras.keySet() != setOf("version")');
+    expect(bounded).toContain('ArrayBlockingQueue<Runnable>(1)');
+    expect(bounded).toContain('task.get(timeoutMillis, TimeUnit.MILLISECONDS)');
+    expect(bounded).toContain('executor.remove(task)');
+  });
+
   it('keeps listener recovery verification emulator-only and redacted', () => {
     const packageManifest = JSON.parse(readProjectFile('package.json')) as {
       scripts: Record<string, string>;
