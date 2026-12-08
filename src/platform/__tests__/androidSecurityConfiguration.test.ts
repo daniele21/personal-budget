@@ -462,13 +462,32 @@ describe('Android security configuration', () => {
     const client = readProjectFile(root + 'PaymentDetectionNativeIpcClient.kt');
     const values = readProjectFile(root + 'PaymentDetectorSmallValues.kt');
     expect(protocol).toContain('Binder.getCallingUid() != Process.myUid()');
-    expect(protocol).toContain('exact("version", *command.keys)');
-    expect(protocol.indexOf('prepare(command, args)')).toBeLessThan(protocol.indexOf('operation(endpoint())'));
+    expect(protocol).toContain('exact("version", *keys.toTypedArray())');
+    expect(protocol.indexOf('prepare(command, args)')).toBeLessThan(protocol.indexOf('prepared.operation(endpoint())'));
+    expect(protocol.indexOf('ownerBoundary.requireCurrent')).toBeLessThan(protocol.indexOf('prepared.operation(endpoint())'));
     expect(client).toContain('PaymentDetectorBulkEndpoint by PaymentDetectorBulkIpcClient');
     expect(client).toContain('PrivateDetectorConnection');
     expect(client).not.toMatch(/PaymentCandidateRepository|PaymentDetectionPrivacyStore|PaymentDetectionSettingsStore/);
     expect(values).not.toMatch(/Serializable|Parcelable|PaymentCandidateEntity|technicalFingerprint|semanticFingerprint/);
     expect(readProjectFile('android/app/src/main/AndroidManifest.xml')).not.toContain('SyntheticNativeEndpoint');
+  });
+
+  it('fences private owner-dependent commands and detached responses', () => {
+    const root = 'android/app/src/main/java/com/staituned/aura/paymentdetection/';
+    const store = readProjectFile(root + 'data/PaymentDetectionPrivacyStore.kt');
+    const small = readProjectFile(root + 'ipc/PaymentDetectorNativeProtocol.kt');
+    const bulk = readProjectFile(root + 'ipc/PaymentDetectorBulkProtocol.kt');
+    const client = readProjectFile(root + 'ipc/PaymentDetectorBulkIpcClient.kt');
+    const gate = readProjectFile(root + 'ipc/DetectorOwnerSessionGate.kt');
+    expect(store).toContain('.putString(OWNER_SESSION_KEY, SecureOpaqueId.create())');
+    expect(store).toContain('state.containsKey(PURGE_JOURNAL_KEY)');
+    expect(small).toContain('ownerBoundary.run');
+    expect(small).toContain('OWNER_SESSION_STALE');
+    expect(bulk.indexOf('ownerBoundary.requireCurrent(session)')).toBeLessThan(bulk.indexOf('owner.recoverAcceptance(ids)'));
+    expect(client.indexOf('val value = decode(stream)')).toBeLessThan(client.indexOf('DetectorNativeMethod.VERIFY_SESSION.wire'));
+    expect(client).toContain('sessions.isCurrent(ticket)');
+    expect(gate).toContain('invalidateAll()');
+    expect(gate).toContain('transition.tryLock()');
   });
 
   it('routes maintenance and scheduling through their single process owners', () => {

@@ -19,6 +19,7 @@ internal class PaymentDetectorBulkIpcClient(
     context: Context,
     authority: String,
     detectorProcess: String,
+    private val sessions: DetectorOwnerSessionGate,
 ) : PaymentDetectorBulkEndpoint {
     private val connection = PrivateDetectorConnection(context, authority, detectorProcess, BoundedDetectorCall(30_000L))
 
@@ -39,6 +40,7 @@ internal class PaymentDetectorBulkIpcClient(
         ids: Set<String>?,
         decode: (DataInputStream) -> T,
     ): T {
+        val ticket = sessions.capture() ?: throw DetectorBulkUnavailableException()
         val result = connection.call operation@{ remote ->
             val deadline = SystemClock.elapsedRealtime() + PaymentDetectorBulkProtocol.PIPE_DEADLINE_MS
             val (reader, writer) = ParcelFileDescriptor.createPipe()
@@ -48,6 +50,7 @@ internal class PaymentDetectorBulkIpcClient(
                     try {
                         remote.call(method, null, Bundle().apply {
                             putInt("version", PaymentDetectorBulkProtocol.VERSION)
+                            putString("session", ticket.session)
                             putParcelable("response", writeEnd)
                             payload?.let { putParcelable("payload", it) }
                         })
@@ -62,9 +65,24 @@ internal class PaymentDetectorBulkIpcClient(
                 if (status != "OK") return@operation Response<T>(status)
                 val pipe = DeadlineDetectorPipe(readEnd.fileDescriptor, deadline, writing = false)
                 val stream = DataInputStream(BufferedInputStream(pipe.input(), 16 * 1024))
-                Response("OK", decode(stream))
+                val value = decode(stream)
+                // The snapshot is detached while it is streamed. Recheck
+                // the server owner before exposing any of the decoded data.
+                val verified = remote.call(
+                    DetectorNativeMethod.VERIFY_SESSION.wire,
+                    null,
+                    PaymentDetectorNativeProtocol.request(Bundle().apply {
+                        putString("session", ticket.session)
+                    }),
+                )?.let(PaymentDetectorNativeProtocol::readReply)
+                if (verified?.first != "OK") return@operation Response<T>(
+                    if (verified?.first == "OWNER_SESSION_STALE") "OWNER_SESSION_STALE" else "UNAVAILABLE",
+                )
+                Response("OK", value)
             }
         } ?: throw DetectorBulkUnavailableException()
+        if (result.status == "OWNER_SESSION_STALE") sessions.invalidate(ticket)
+        if (!sessions.isCurrent(ticket)) throw DetectorBulkUnavailableException()
         return when (result.status) {
             "OK" -> result.value ?: throw DetectorBulkUnavailableException()
             "STORAGE_UNAVAILABLE" -> throw CandidatePayloadUnavailableException()

@@ -21,7 +21,7 @@ class PaymentDetectorBulkIpcInstrumentedTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val authority = "${context.packageName}.payment_detector_ipc_probe"
     private val process = "${context.packageName}:payment_detector_ipc_probe"
-    private val client = PaymentDetectorBulkIpcClient(context, authority, process)
+    private val client = PaymentDetectionNativeIpcClient(context, authority, process)
 
     private fun request(method: String): Bundle =
         checkNotNull(context.contentResolver.acquireUnstableContentProviderClient(authority)).use {
@@ -31,12 +31,13 @@ class PaymentDetectorBulkIpcInstrumentedTest {
     @Test
     fun completeListBeyondOldAllocationLimitAndActualAtomicRecovery() {
         try {
-            assertEquals("OK", request("register").getString("status"))
+            client.registerOwner("detector-ipc-probe-owner")
             assertNotEquals(Process.myPid(), request("status").getInt("pid"))
             val expected = PaymentDetectorResponseProbe.candidateFixture(16_384)
             val actual = client.listCandidates()
             assertEquals(expected, actual)
             val reservation = checkNotNull(request("prepareAcceptanceRecovery").getString("syntheticReservedId"))
+            client.registerOwner("detector-ipc-probe-owner")
             val ids = (0 until 9_999).mapTo(linkedSetOf()) {
                 UUID(0x0000000000004000L, Long.MIN_VALUE or it.toLong()).toString()
             }
@@ -50,7 +51,8 @@ class PaymentDetectorBulkIpcInstrumentedTest {
             assertEquals(0, state.getInt("accepting"))
             assertEquals(1, state.getInt("accepted"))
             assertEquals(1, state.getInt("pending"))
-            val missing = PaymentDetectorBulkIpcClient(context, "$authority.missing", process)
+            val sessions = DetectorOwnerSessionGate().apply { register { "a".repeat(24) } }
+            val missing = PaymentDetectorBulkIpcClient(context, "$authority.missing", process, sessions)
             assertThrows(DetectorBulkUnavailableException::class.java) { missing.listCandidates() }
         } finally {
             assertEquals("OK", request("purge").getString("status"))
@@ -61,6 +63,13 @@ class PaymentDetectorBulkIpcInstrumentedTest {
     fun abandonedRecoveryResponseDoesNotUndoOrReplayCommittedMutation() {
         try {
             val reservation = checkNotNull(request("prepareAcceptanceRecovery").getString("syntheticReservedId"))
+            val registered = checkNotNull(context.contentResolver.acquireUnstableContentProviderClient(authority)).use {
+                checkNotNull(it.call("nativeRegisterOwner", null, PaymentDetectorNativeProtocol.request(Bundle().apply {
+                    putString("uid", "detector-ipc-probe-owner")
+                })))
+            }
+            assertEquals("OK", registered.getString("status"))
+            val session = checkNotNull(registered.getBundle("value")?.getString("session"))
             val (reader, writer) = ParcelFileDescriptor.createPipe()
             reader.use {
                 val reply = writer.use { writeEnd ->
@@ -68,6 +77,7 @@ class PaymentDetectorBulkIpcInstrumentedTest {
                         checkNotNull(context.contentResolver.acquireUnstableContentProviderClient(authority)).use {
                             checkNotNull(it.call(PaymentDetectorBulkProtocol.RECOVER, null, Bundle().apply {
                                 putInt("version", PaymentDetectorBulkProtocol.VERSION)
+                                putString("session", session)
                                 putParcelable("response", writeEnd)
                                 putParcelable("payload", payload)
                             }))
@@ -115,7 +125,7 @@ class PaymentDetectorBulkIpcInstrumentedTest {
                 val reply = writer.use { writeEnd ->
                     checkNotNull(context.contentResolver.acquireUnstableContentProviderClient(authority)).use {
                         checkNotNull(it.call(PaymentDetectorBulkProtocol.RECOVER, null, Bundle().apply {
-                            putInt("version", 2)
+                            putInt("version", PaymentDetectorBulkProtocol.VERSION + 1)
                             putParcelable("response", writeEnd)
                         }))
                     }

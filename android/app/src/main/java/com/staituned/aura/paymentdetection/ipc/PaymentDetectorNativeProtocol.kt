@@ -13,30 +13,42 @@ import com.staituned.aura.paymentdetection.service.PaymentDetectionNativeEndpoin
 import com.staituned.aura.paymentdetection.ipc.PaymentDetectorSmallValues.exact
 import com.staituned.aura.paymentdetection.ipc.PaymentDetectorSmallValues.integer
 import com.staituned.aura.paymentdetection.ipc.PaymentDetectorSmallValues.string
+import com.staituned.aura.paymentdetection.ipc.PaymentDetectorSmallValues.nullableString
 
-internal enum class DetectorNativeMethod(val wire: String, vararg val keys: String) {
-    INITIALIZE("nativeInitialize"),
-    REGISTER("nativeRegisterOwner", "uid"),
-    PURGE("nativePurge", "reason"),
-    SETTINGS("nativeGetSettings"),
-    STATUS_SETTINGS("nativeGetStatusSettings"),
-    UPDATE("nativeUpdateSettings", "requestedEnabled", "selectedPackages"),
-    APPS("nativeListSupportedApps"),
-    GRANT("nativeHasCurrentGrant"),
-    REPAIR("nativeRepairListener"),
-    ACCESS("nativeAccessSnapshot"),
-    DIAGNOSTICS("nativeDiagnostics"),
-    PROCESS("nativeProcessEvidence"),
-    GET("nativeGetCandidate", "id"),
-    IGNORE("nativeIgnoreCandidate", "id"),
-    BEGIN("nativeBeginAcceptance", "id"),
-    COMPLETE("nativeCompleteAcceptance", "id", "token", "edited"),
-    DELETE("nativeDeleteAllCandidates"),
+internal enum class DetectorNativeMethod(
+    val wire: String,
+    val requiresOwner: Boolean,
+    vararg val keys: String,
+) {
+    INITIALIZE("nativeInitialize", false),
+    REGISTER("nativeRegisterOwner", false, "uid"),
+    PURGE("nativePurge", false, "reason", "session"),
+    SETTINGS("nativeGetSettings", true),
+    STATUS_SETTINGS("nativeGetStatusSettings", true),
+    UPDATE("nativeUpdateSettings", true, "requestedEnabled", "selectedPackages"),
+    APPS("nativeListSupportedApps", false),
+    GRANT("nativeHasCurrentGrant", false),
+    REPAIR("nativeRepairListener", true),
+    ACCESS("nativeAccessSnapshot", false),
+    DIAGNOSTICS("nativeDiagnostics", false),
+    PROCESS("nativeProcessEvidence", false),
+    GET("nativeGetCandidate", true, "id"),
+    IGNORE("nativeIgnoreCandidate", true, "id"),
+    BEGIN("nativeBeginAcceptance", true, "id"),
+    COMPLETE("nativeCompleteAcceptance", true, "id", "token", "edited"),
+    DELETE("nativeDeleteAllCandidates", true),
+    VERIFY_SESSION("nativeVerifyOwnerSession", true),
 }
 
 /** Validate complete arguments before constructing a detector-owned endpoint. */
 internal object PaymentDetectorNativeProtocol {
-    private const val VERSION = 1
+    const val VERSION = 2
+
+    private data class Prepared(
+        val command: DetectorNativeMethod,
+        val session: String?,
+        val operation: (PaymentDetectionNativeEndpoint) -> Bundle,
+    )
 
     fun recognizes(method: String) = DetectorNativeMethod.entries.any { it.wire == method }
     fun request(arguments: Bundle = Bundle()) = Bundle(arguments).apply { putInt("version", VERSION) }
@@ -45,21 +57,45 @@ internal object PaymentDetectorNativeProtocol {
         method: String,
         arg: String?,
         extras: Bundle?,
+        ownerBoundary: PaymentDetectorOwnerCommandBoundary,
         endpoint: () -> PaymentDetectionNativeEndpoint,
     ): Bundle {
         if (Binder.getCallingUid() != Process.myUid()) throw SecurityException("Private detector IPC.")
-        val operation = try {
+        val prepared = try {
             val command = requireNotNull(DetectorNativeMethod.entries.firstOrNull { it.wire == method })
             require(arg == null)
-            val args = requireNotNull(extras).exact("version", *command.keys)
+            val keys = if (command.requiresOwner) command.keys.toList() + "session" else command.keys.toList()
+            val args = requireNotNull(extras).exact("version", *keys.toTypedArray())
             require(args.integer("version") == VERSION)
-            prepare(command, args)
+            val session = when {
+                command.requiresOwner -> PaymentDetectorCommandArguments.ownerSession(args.string("session"))
+                command == DetectorNativeMethod.PURGE ->
+                    PaymentDetectorOwnerCommandBoundary.validatePurgeExpectation(args.nullableString("session"))
+                else -> null
+            }
+            Prepared(command, session, prepare(command, args))
         } catch (_: RuntimeException) {
             return reply("INVALID_REQUEST")
         }
         val identity = Binder.clearCallingIdentity()
         try {
-            return reply("OK", operation(endpoint()))
+            return ownerBoundary.run {
+                when {
+                    prepared.command.requiresOwner -> ownerBoundary.requireCurrent(checkNotNull(prepared.session))
+                    prepared.command == DetectorNativeMethod.PURGE -> ownerBoundary.requirePurgeExpectation(prepared.session)
+                }
+                val result = if (prepared.command == DetectorNativeMethod.VERIFY_SESSION) {
+                    Bundle()
+                } else {
+                    prepared.operation(endpoint())
+                }
+                if (prepared.command == DetectorNativeMethod.REGISTER) {
+                    result.putString("session", ownerBoundary.registeredSession())
+                }
+                reply("OK", result)
+            }
+        } catch (_: DetectorOwnerSessionChangedException) {
+            return reply("OWNER_SESSION_STALE")
         } catch (_: CandidateNotFoundException) {
             return reply("CANDIDATE_NOT_FOUND")
         } catch (_: CandidateTokenException) {
@@ -81,6 +117,7 @@ internal object PaymentDetectorNativeProtocol {
         with(PaymentDetectorSmallValues) {
             when (command) {
                 DetectorNativeMethod.INITIALIZE -> { owner -> owner.initialize(); Bundle() }
+                DetectorNativeMethod.VERIFY_SESSION -> { _ -> Bundle() }
                 DetectorNativeMethod.REGISTER -> {
                     val uid = PaymentDetectorCommandArguments.ownerUid(args.string("uid"))
                     val run: (PaymentDetectionNativeEndpoint) -> Bundle = { owner -> owner.registerOwner(uid); Bundle() }

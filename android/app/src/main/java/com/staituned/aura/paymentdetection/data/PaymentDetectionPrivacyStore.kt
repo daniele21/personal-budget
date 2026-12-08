@@ -5,6 +5,7 @@ import com.staituned.aura.paymentdetection.security.AcceptanceTokenFactory
 import com.staituned.aura.paymentdetection.security.CandidateFieldProtector
 import com.staituned.aura.paymentdetection.security.CandidateFingerprintHasher
 import com.staituned.aura.paymentdetection.security.OwnerKeyHasher
+import com.staituned.aura.paymentdetection.security.SecureOpaqueId
 
 internal enum class NativePurgeReason(val bridgeValue: String) {
     LOGOUT("logout"),
@@ -62,7 +63,14 @@ internal class PaymentDetectionPrivacyStore(
         recoverInterruptedPurge()
         val ownerKeyHash = ownerKeyHasher.hashFirebaseUid(firebaseUid)
         val previousOwner = preferences.getString(ACTIVE_OWNER_KEY, null)
-        if (previousOwner == ownerKeyHash) return false
+        if (previousOwner == ownerKeyHash) {
+            // Existing installations may predate the private IPC session.
+            // Backfill only after explicit registration of the same owner.
+            if (activeOwnerSession() == null) {
+                check(preferences.edit().putString(OWNER_SESSION_KEY, SecureOpaqueId.create()).commit())
+            }
+            return false
+        }
 
         // Clear Android alerts before deleting the previous owner's local state.
         onOwnerTransition()
@@ -72,6 +80,7 @@ internal class PaymentDetectionPrivacyStore(
         check(
             preferences.edit()
                 .putString(ACTIVE_OWNER_KEY, ownerKeyHash)
+                .putString(OWNER_SESSION_KEY, SecureOpaqueId.create())
                 .commit(),
         ) {
             "Unable to persist the native owner boundary."
@@ -92,6 +101,14 @@ internal class PaymentDetectionPrivacyStore(
             "Unable to start the native purge journal."
         }
         completePurge(reason)
+    }
+
+    /** Opaque lifetime ID, not a UID or hash. A purge journal revokes it immediately. */
+    internal fun activeOwnerSession(): String? {
+        val state = preferences.all
+        if (state.containsKey(PURGE_JOURNAL_KEY) || state[ACTIVE_OWNER_KEY] !is String) return null
+        val session = state[OWNER_SESSION_KEY] as? String ?: return null
+        return runCatching { PaymentDetectorCommandArguments.ownerSession(session) }.getOrNull()
     }
 
     internal fun hasActiveOwner(): Boolean =
@@ -134,6 +151,7 @@ internal class PaymentDetectionPrivacyStore(
 
     companion object {
         private const val ACTIVE_OWNER_KEY = "active_owner_key_hash"
+        private const val OWNER_SESSION_KEY = "active_owner_session_v1"
         private const val PURGE_JOURNAL_KEY = "purge_in_progress"
     }
 }

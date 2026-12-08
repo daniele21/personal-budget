@@ -12,6 +12,7 @@ import com.staituned.aura.paymentdetection.service.PaymentDetectionNativeEndpoin
 import com.staituned.aura.paymentdetection.data.PaymentDetectionSettings
 import com.staituned.aura.paymentdetection.service.PaymentDetectorBulkEndpoint
 import com.staituned.aura.paymentdetection.ipc.PaymentDetectorSmallValues.exact
+import com.staituned.aura.paymentdetection.ipc.PaymentDetectorSmallValues.string
 
 internal class DetectorNativeUnavailableException : IllegalStateException("Detector command unavailable.")
 
@@ -20,18 +21,31 @@ internal class PaymentDetectionNativeIpcClient(
     context: Context,
     authority: String,
     detectorProcess: String,
+    private val sessions: DetectorOwnerSessionGate = DetectorOwnerSessionGate(),
 ) : PaymentDetectionNativeEndpoint,
-    PaymentDetectorBulkEndpoint by PaymentDetectorBulkIpcClient(context, authority, detectorProcess) {
+    PaymentDetectorBulkEndpoint by PaymentDetectorBulkIpcClient(context, authority, detectorProcess, sessions) {
     private val connection = PrivateDetectorConnection(context, authority, detectorProcess, BoundedDetectorCall())
 
     override fun initialize() =
         unit(DetectorNativeMethod.INITIALIZE)
 
-    override fun registerOwner(firebaseUid: String) =
-        unit(DetectorNativeMethod.REGISTER, Bundle().apply { putString("uid", PaymentDetectorCommandArguments.ownerUid(firebaseUid)) })
+    override fun registerOwner(firebaseUid: String) {
+        val uid = PaymentDetectorCommandArguments.ownerUid(firebaseUid)
+        sessions.register {
+            call(DetectorNativeMethod.REGISTER, Bundle().apply { putString("uid", uid) }) {
+                PaymentDetectorCommandArguments.ownerSession(it.exact("session").string("session"))
+            }
+        }
+    }
 
-    override fun purge(reason: NativePurgeReason) =
-        unit(DetectorNativeMethod.PURGE, Bundle().apply { putString("reason", reason.bridgeValue) })
+    override fun purge(reason: NativePurgeReason) {
+        sessions.purge { expected ->
+            unit(DetectorNativeMethod.PURGE, Bundle().apply {
+                putString("reason", reason.bridgeValue)
+                putString("session", expected)
+            })
+        }
+    }
 
     override fun getSettings() =
         call(DetectorNativeMethod.SETTINGS, decode = PaymentDetectorSmallValues::readSettings)
@@ -86,11 +100,19 @@ internal class PaymentDetectionNativeIpcClient(
         args: Bundle = Bundle(),
         decode: (Bundle) -> T,
     ): T {
+        val ticket = if (method.requiresOwner) sessions.capture() ?: throw DetectorNativeUnavailableException() else null
+        val request = PaymentDetectorNativeProtocol.request(args).apply {
+            ticket?.let { putString("session", it.session) }
+        }
         val (status, value) = connection.call { remote ->
-            remote.call(method.wire, null, PaymentDetectorNativeProtocol.request(args))
-                ?.let(PaymentDetectorNativeProtocol::readReply)
+            remote.call(method.wire, null, request)?.let(PaymentDetectorNativeProtocol::readReply)
         } ?: throw DetectorNativeUnavailableException()
-        return when (status) {
+        if (status == "OWNER_SESSION_STALE") {
+            ticket?.let(sessions::invalidate)
+            throw DetectorNativeUnavailableException()
+        }
+        if (ticket != null && !sessions.isCurrent(ticket)) throw DetectorNativeUnavailableException()
+        val result = when (status) {
             "OK" -> try {
                 decode(value ?: throw DetectorNativeUnavailableException())
             } catch (_: RuntimeException) {
@@ -103,5 +125,7 @@ internal class PaymentDetectionNativeIpcClient(
             "ARGUMENT_INVALID", "INVALID_REQUEST" -> throw IllegalArgumentException("Invalid detector command.")
             else -> throw DetectorNativeUnavailableException()
         }
+        if (ticket != null && !sessions.isCurrent(ticket)) throw DetectorNativeUnavailableException()
+        return result
     }
 }
