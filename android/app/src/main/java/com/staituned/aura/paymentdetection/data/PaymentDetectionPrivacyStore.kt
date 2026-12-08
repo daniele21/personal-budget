@@ -37,7 +37,7 @@ internal class PaymentDetectionPrivacyStore(
     private val acceptanceTokenFactory: AcceptanceTokenFactory =
         AcceptanceTokenFactory(),
     private val namespace: String = PaymentDetectorStorageOwner.PRODUCTION_NAMESPACE,
-) {
+) : DetectorRegistrationReceiptStore {
     init {
         PaymentDetectorStorageOwner.requireNamespace(context, namespace)
     }
@@ -67,6 +67,9 @@ internal class PaymentDetectionPrivacyStore(
         onOwnerTransition: () -> Unit = {},
     ): Boolean = PaymentDetectorStorageSerial.run {
         recoverInterruptedPurge()
+        // Local and remote registration both supersede older completion proof,
+        // even when the owner lifetime itself is preserved.
+        clearCompletedRegistration()
         val ownerKeyHash = ownerKeyHasher.hashFirebaseUid(firebaseUid)
         val previousOwner = preferences.getString(ACTIVE_OWNER_KEY, null)
         if (previousOwner == ownerKeyHash) {
@@ -101,6 +104,7 @@ internal class PaymentDetectionPrivacyStore(
         check(
             preferences.edit()
                 .putString(PURGE_JOURNAL_KEY, reason.bridgeValue)
+                .remove(REGISTRATION_RECEIPT_KEY)
                 .commit(),
         ) {
             "Unable to start the native purge journal."
@@ -108,9 +112,48 @@ internal class PaymentDetectionPrivacyStore(
         completePurge(reason)
     }
 
+    /** The receipt is in the existing owner preferences, not another journal.
+     * Invalidation must succeed before a newer lifecycle mutation is admitted.
+     */
+    override fun clearCompletedRegistration(): Unit = PaymentDetectorStorageSerial.run {
+        val prefs = preferences
+        // A failed commit may already have changed the in-memory map.
+        // Confirm removal again while an owner exists, even if the cached
+        // receipt is absent; do not allow a newer mutation on failed cleanup.
+        if (prefs.contains(ACTIVE_OWNER_KEY) || prefs.contains(REGISTRATION_RECEIPT_KEY)) {
+            check(prefs.edit().remove(REGISTRATION_RECEIPT_KEY).commit()) {
+                "Unable to retire native registration proof."
+            }
+        }
+    }
+
+    override fun recordCompletedRegistration(operationId: String, session: String) =
+        PaymentDetectorStorageSerial.run {
+            PaymentDetectorCommandArguments.lifecycleOperationId(operationId)
+            PaymentDetectorCommandArguments.ownerSession(session)
+            check(activeOwnerSession() == session)
+            // Store one fixed-width pair, never UID, hash, reason or payload.
+            val prefs = preferences
+            if (!prefs.edit().putString(REGISTRATION_RECEIPT_KEY, "$operationId:$session").commit()) {
+                // A failed disk write may still publish the value in memory.
+                // Do not let a subsequent readback treat it as committed proof.
+                prefs.edit().remove(REGISTRATION_RECEIPT_KEY).commit()
+                error("Unable to persist native registration proof.")
+            }
+        }
+
+    override fun readCompletedRegistration(operationId: String): String? =
+        PaymentDetectorStorageSerial.run {
+            PaymentDetectorCommandArguments.lifecycleOperationId(operationId)
+            val state = preferences.all
+            val session = ownerSessionFrom(state) ?: return@run null
+            if (state[REGISTRATION_RECEIPT_KEY] == "$operationId:$session") session else null
+        }
+
     /** Opaque lifetime ID, not a UID or hash. A purge journal revokes it immediately. */
-    internal fun activeOwnerSession(): String? {
-        val state = preferences.all
+    internal fun activeOwnerSession(): String? = ownerSessionFrom(preferences.all)
+
+    private fun ownerSessionFrom(state: Map<String, *>): String? {
         if (state.containsKey(PURGE_JOURNAL_KEY) || state[ACTIVE_OWNER_KEY] !is String) return null
         val session = state[OWNER_SESSION_KEY] as? String ?: return null
         return runCatching { PaymentDetectorCommandArguments.ownerSession(session) }.getOrNull()
@@ -173,5 +216,6 @@ internal class PaymentDetectionPrivacyStore(
         private const val ACTIVE_OWNER_KEY = "active_owner_key_hash"
         private const val OWNER_SESSION_KEY = "active_owner_session_v1"
         private const val PURGE_JOURNAL_KEY = "purge_in_progress"
+        private const val REGISTRATION_RECEIPT_KEY = "completed_registration_v1"
     }
 }

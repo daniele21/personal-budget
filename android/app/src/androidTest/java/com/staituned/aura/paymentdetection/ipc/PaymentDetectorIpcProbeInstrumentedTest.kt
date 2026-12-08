@@ -8,6 +8,7 @@ import android.os.SharedMemory
 import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.staituned.aura.paymentdetection.security.SecureOpaqueId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -214,6 +215,16 @@ class PaymentDetectorIpcProbeInstrumentedTest {
             }
         assertEquals("1", qemu)
 
+        val registrationId = SecureOpaqueId.create()
+        var registeredSession: String? = null
+        fun typedRequest(client: ContentProviderClient, method: String, arguments: Bundle): Bundle =
+            checkNotNull(client.call(method, null, PaymentDetectorNativeProtocol.request(arguments)))
+        fun readRegistration(): Bundle = connect().use { client ->
+            typedRequest(client, "nativeReconcileRegister", Bundle().apply {
+                putString("operationId", registrationId)
+            })
+        }
+
         try {
             assertStatus(request("purge"), owner = false, enabled = false)
             val oldPid = connect().use { client ->
@@ -230,6 +241,12 @@ class PaymentDetectorIpcProbeInstrumentedTest {
 
                 assertStatus(request(client, "register"), owner = true, enabled = false)
                 assertStatus(request(client, "enable"), owner = true, enabled = true)
+                val registration = typedRequest(client, "nativeRegisterOwner", Bundle().apply {
+                    putString("uid", "detector-ipc-probe-owner")
+                    putString("operationId", registrationId)
+                })
+                assertEquals("OK", registration.getString("status"))
+                registeredSession = checkNotNull(registration.getBundle("value")?.getString("session"))
 
                 // Only the verified synthetic provider process is killed.
                 // Holding an unstable rather than stable client prevents the
@@ -259,10 +276,16 @@ class PaymentDetectorIpcProbeInstrumentedTest {
             val fresh = checkNotNull(restored) { "IPC provider did not restart." }
             assertNotEquals(Process.myPid(), fresh.getInt("pid"))
             assertStatus(fresh, owner = true, enabled = true)
+            // No owner registration is replayed after the remote PID changes.
+            val proof = readRegistration()
+            assertEquals("OK", proof.getString("status"))
+            assertEquals(checkNotNull(registeredSession), proof.getBundle("value")?.getString("session"))
             assertStatus(request("disable"), owner = true, enabled = false)
             assertStatus(request("purge"), owner = false, enabled = false)
+            assertEquals("LIFECYCLE_OUTCOME_UNKNOWN", readRegistration().getString("status"))
             assertEquals("OWNER_REQUIRED", request("enable").getString("status"))
             assertStatus(request("register"), owner = true, enabled = false)
+            assertEquals("LIFECYCLE_OUTCOME_UNKNOWN", readRegistration().getString("status"))
         } finally {
             assertStatus(request("purge"), owner = false, enabled = false)
         }

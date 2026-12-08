@@ -181,8 +181,16 @@ No new subprocessor is introduced by the approved design. Google Play distributi
 | Listener V2 migration marker | Device-local until app-data clear/uninstall; intentionally not owner-scoped because it prevents legacy fallback after V2 access was once granted |
 | Failed acceptance | Until deterministic recovery completes |
 | Selected-app settings | Until disable, logout, owner change, or reset as applicable |
+| Completed registration receipt (private IPC qualification) | One opaque operation ID and owner-session pair in existing owner preferences, until next accepted lifecycle command/local registration or any native purge; unavailable during purge journal |
 
 Retention changes require product rationale, privacy review, tests, and documentation updates.
+
+The bounded registration receipt is proposed for private IPC qualification
+only (Plan 36): it allows exact completed-registration readback after detector
+process death without persisting Firebase UID, financial content, purge reason
+or adding a new recipient or backup path. The current production topology is
+unchanged. Privacy-owner/release review remains required before enabling it in
+a release. No durable purge receipt is retained after logout/reset/deletion.
 
 ## Security Measures
 

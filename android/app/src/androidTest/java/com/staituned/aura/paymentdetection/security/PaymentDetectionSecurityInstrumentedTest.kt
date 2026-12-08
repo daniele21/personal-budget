@@ -179,6 +179,49 @@ class PaymentDetectionSecurityInstrumentedTest {
     }
 
     @Test
+    fun completedRegistrationIsOwnerScopedAndNeverSurvivesPurge() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val namespace = "payment_detection_registration_receipt_test"
+        val store = PaymentDetectionPrivacyStore(context = context, namespace = namespace)
+        val operation = SecureOpaqueId.create()
+        val nextOperation = SecureOpaqueId.create()
+        store.purge(NativePurgeReason.LOCAL_RESET)
+        try {
+            store.registerOwner("firebase-user-a")
+            val session = checkNotNull(store.activeOwnerSession())
+            assertEquals(null, store.readCompletedRegistration(operation))
+            store.recordCompletedRegistration(operation, session)
+            val cold = PaymentDetectionPrivacyStore(context = context, namespace = namespace)
+            assertEquals(session, cold.readCompletedRegistration(operation))
+            assertEquals(null, cold.readCompletedRegistration(nextOperation))
+
+            // Even a direct local same-owner registration supersedes proof.
+            assertFalse(cold.registerOwner("firebase-user-a"))
+            assertEquals(session, cold.activeOwnerSession())
+            assertEquals(null, cold.readCompletedRegistration(operation))
+            cold.recordCompletedRegistration(nextOperation, session)
+            cold.registerOwner("firebase-user-b")
+            assertEquals(null, cold.readCompletedRegistration(nextOperation))
+
+            val newSession = checkNotNull(cold.activeOwnerSession())
+            cold.recordCompletedRegistration(operation, newSession)
+            val prefsName = "aura_${namespace}_private"
+            val prefs = context.getSharedPreferences(prefsName, android.content.Context.MODE_PRIVATE)
+            // A journal surviving interruption revokes proof before cleanup.
+            assertTrue(prefs.edit().putString("purge_in_progress", "logout").commit())
+            assertEquals(null, cold.readCompletedRegistration(operation))
+            cold.recoverInterruptedPurge()
+            assertFalse(cold.hasActiveOwner())
+            assertTrue(context.getSharedPreferences(prefsName, android.content.Context.MODE_PRIVATE).all.isEmpty())
+            assertEquals(null, cold.readCompletedRegistration(operation))
+            cold.registerOwner("firebase-user-a")
+            assertEquals(null, cold.readCompletedRegistration(operation))
+        } finally {
+            store.purge(NativePurgeReason.LOCAL_RESET)
+        }
+    }
+
+    @Test
     fun interruptedPurgeBlocksColdDetectorBeforeUiRecovery() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val namespace = "payment_detection_interrupted_purge_test"
@@ -246,8 +289,15 @@ class PaymentDetectionSecurityInstrumentedTest {
         assertTrue(store.hasActiveOwner())
         assertEquals(2, ownerTransitions)
 
+        val operation = SecureOpaqueId.create()
+        store.recordCompletedRegistration(operation, checkNotNull(store.activeOwnerSession()))
         store.purge(NativePurgeReason.TOTAL_DELETION)
         assertFalse(store.hasActiveOwner())
+        assertEquals(null, store.readCompletedRegistration(operation))
+        assertTrue(context.getSharedPreferences(
+            "aura_payment_detection_instrumentation_private",
+            android.content.Context.MODE_PRIVATE,
+        ).all.isEmpty())
 
         store.registerOwner("firebase-user-a")
         assertTrue(store.hasActiveOwner())

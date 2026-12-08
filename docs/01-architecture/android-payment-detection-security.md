@@ -184,6 +184,20 @@ operation rather than retaining a deleted instance across owner purge. Registeri
 different owner purges the previous namespace before installing the new owner
 boundary.
 
+### Completed registration readback (private IPC qualification)
+
+The dedicated detector provider can retain one opaque completed-registration
+operation ID with its existing opaque owner session in the existing private
+owner preferences. The provider records it only after the native registration
+endpoint returns; exact ID and current session must match. A new accepted
+lifecycle command or local registration retires it, and an interrupted purge
+journal immediately revokes it. All native purge reasons remove it with the
+owner preferences. No UID, reason, notification content or extra preference
+file; no backup, external telemetry or public bridge field. Purge completion
+proof remains process-local; a missing owner does not prove that purge finished.
+This is engineering qualification, not privacy/release-owner authorization
+(see Plan 36 and the processing record).
+
 Purge reasons are limited to:
 
 - logout;

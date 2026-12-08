@@ -1,5 +1,6 @@
 package com.staituned.aura.paymentdetection.ipc
 
+import com.staituned.aura.paymentdetection.data.DetectorRegistrationReceiptStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -53,6 +54,53 @@ class DetectorLifecycleReceiptTest {
             boundary.invalidateLifecycleReceipt()
             assertThrows(DetectorLifecycleOutcomeUnknownException::class.java) {
                 boundary.reconcileLifecycle(operation, DetectorLifecycleKind.PURGE)
+            }
+        }
+    }
+
+    @Test
+    fun durableRegistrationCanBeReadAfterBoundaryRecreationButNeverFallsBackToMemory() {
+        var current: String? = session
+        val persistence = object : DetectorRegistrationReceiptStore {
+            var completed: Pair<String, String>? = null
+            override fun clearCompletedRegistration() { completed = null }
+            override fun recordCompletedRegistration(operationId: String, session: String) {
+                completed = operationId to session
+            }
+            override fun readCompletedRegistration(operationId: String): String? =
+                completed?.takeIf { it.first == operationId }?.second
+        }
+        val original = PaymentDetectorOwnerCommandBoundary(Any(), persistence) { current }
+        original.run {
+            assertEquals(session, original.recordLifecycle(operation, DetectorLifecycleKind.REGISTER))
+        }
+        val restarted = PaymentDetectorOwnerCommandBoundary(Any(), persistence) { current }
+        restarted.run {
+            assertEquals(session, restarted.reconcileLifecycle(operation, DetectorLifecycleKind.REGISTER))
+            assertThrows(DetectorLifecycleOutcomeUnknownException::class.java) {
+                restarted.reconcileLifecycle(nextOperation, DetectorLifecycleKind.REGISTER)
+            }
+        }
+        persistence.clearCompletedRegistration()
+        original.run {
+            assertThrows(DetectorLifecycleOutcomeUnknownException::class.java) {
+                original.reconcileLifecycle(operation, DetectorLifecycleKind.REGISTER)
+            }
+        }
+        restarted.run {
+            restarted.recordLifecycle(nextOperation, DetectorLifecycleKind.REGISTER)
+            current = null
+            restarted.invalidateLifecycleReceipt()
+            assertNull(restarted.recordLifecycle(operation, DetectorLifecycleKind.PURGE))
+            assertNull(restarted.reconcileLifecycle(operation, DetectorLifecycleKind.PURGE))
+        }
+        val afterPurge = PaymentDetectorOwnerCommandBoundary(Any(), persistence) { current }
+        afterPurge.run {
+            assertThrows(DetectorLifecycleOutcomeUnknownException::class.java) {
+                afterPurge.reconcileLifecycle(operation, DetectorLifecycleKind.PURGE)
+            }
+            assertThrows(DetectorLifecycleOutcomeUnknownException::class.java) {
+                afterPurge.reconcileLifecycle(nextOperation, DetectorLifecycleKind.REGISTER)
             }
         }
     }
