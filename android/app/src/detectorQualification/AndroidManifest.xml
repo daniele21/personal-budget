@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="com.staituned.aura.permission.POST_SYNTHETIC_TEST_NOTIFICATION" />
+
+    <application>
+        <!-- Only selected by -PauraDetectorQualification=true for debug.
+             Keep the actual listener ComponentNames, files and grant. -->
+        <service
+            android:name=".paymentdetection.listener.AuraNotificationListenerService"
+            android:process=":payment_detector" />
+        <service
+            android:name=".paymentdetection.listener.AuraNotificationListenerServiceV2"
+            android:process=":payment_detector" />
+        <receiver
+            android:name=".paymentdetection.notification.PaymentCandidateActionReceiver"
+            android:process=":payment_detector" />
+        <provider
+            android:name=".paymentdetection.ipc.PaymentDetectorCommandProvider"
+            android:authorities="${applicationId}.payment_detector"
+            android:exported="false"
+            android:grantUriPermissions="false"
+            android:process=":payment_detector" />
+
+        <!-- Fixed synthetic input, guarded by debug API36 emulator checks. -->
+        <activity
+            android:name=".DetectorTopologyQualificationActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+
+    </application>
+</manifest>

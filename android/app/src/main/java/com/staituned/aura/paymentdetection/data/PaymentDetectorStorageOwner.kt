@@ -2,6 +2,8 @@ package com.staituned.aura.paymentdetection.data
 
 import android.app.Application
 import android.content.Context
+import android.content.pm.ApplicationInfo
+import com.staituned.aura.R
 
 internal class WrongPaymentDetectorStorageProcessException :
     IllegalStateException("Payment detection storage accessed outside its owning process.")
@@ -19,9 +21,15 @@ internal object PaymentDetectorStorageOwner {
     const val PRODUCTION_NAMESPACE = "payment_detection"
     const val PRODUCTION_DATABASE = "aura_${PRODUCTION_NAMESPACE}_candidates.db"
 
-    // The production switch changes this owner together with the Manifest.
-    // Keep the current process until the migration is explicitly qualified.
-    fun productionProcessName(context: Context): String = context.packageName
+    // Release and ordinary debug retain the default owner. The opt-in
+    // emulator qualification build selects its matching debug Manifest.
+    fun productionProcessName(context: Context): String {
+        if (!context.resources.getBoolean(R.bool.payment_detector_qualification)) {
+            return context.packageName
+        }
+        check((context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0)
+        return "${context.packageName}:payment_detector"
+    }
 
     fun productionAuthority(context: Context): String =
         "${context.packageName}.payment_detector"

@@ -12,7 +12,19 @@ import com.staituned.aura.paymentdetection.service.PaymentDetectorBulkEndpoint
 import java.io.BufferedInputStream
 import java.io.DataInputStream
 
-internal class DetectorBulkUnavailableException : IllegalStateException("Detector bulk response unavailable.")
+internal enum class DetectorBulkFailure {
+    NO_SESSION,
+    TRANSPORT,
+    SERVER_BUSY,
+    OWNER_SESSION_STALE,
+    MALFORMED_RESPONSE,
+    STALE_CLIENT,
+    SERVER_UNAVAILABLE,
+}
+
+internal class DetectorBulkUnavailableException(
+    val failure: DetectorBulkFailure = DetectorBulkFailure.SERVER_UNAVAILABLE,
+) : IllegalStateException("Detector bulk response unavailable.")
 
 /** Same local contract as the production controller, no partial result or local fallback. */
 internal class PaymentDetectorBulkIpcClient(
@@ -40,7 +52,7 @@ internal class PaymentDetectorBulkIpcClient(
         ids: Set<String>?,
         decode: (DataInputStream) -> T,
     ): T {
-        val ticket = sessions.capture() ?: throw DetectorBulkUnavailableException()
+        val ticket = sessions.capture() ?: throw DetectorBulkUnavailableException(DetectorBulkFailure.NO_SESSION)
         val result = connection.call operation@{ remote ->
             val deadline = SystemClock.elapsedRealtime() + PaymentDetectorBulkProtocol.PIPE_DEADLINE_MS
             val (reader, writer) = ParcelFileDescriptor.createPipe()
@@ -60,12 +72,16 @@ internal class PaymentDetectorBulkIpcClient(
                 }
                 if (reply == null || reply.keySet() != setOf("version", "status") ||
                     reply.getInt("version", -1) != PaymentDetectorBulkProtocol.VERSION
-                ) return@operation Response<T>("UNAVAILABLE")
+                ) return@operation Response<T>("MALFORMED_RESPONSE")
                 val status = reply.getString("status") ?: "UNAVAILABLE"
                 if (status != "OK") return@operation Response<T>(status)
                 val pipe = DeadlineDetectorPipe(readEnd.fileDescriptor, deadline, writing = false)
                 val stream = DataInputStream(BufferedInputStream(pipe.input(), 16 * 1024))
-                val value = decode(stream)
+                val value = try {
+                    decode(stream)
+                } catch (_: Exception) {
+                    return@operation Response<T>("MALFORMED_RESPONSE")
+                }
                 // The snapshot is detached while it is streamed. Recheck
                 // the server owner before exposing any of the decoded data.
                 val verified = remote.call(
@@ -80,14 +96,19 @@ internal class PaymentDetectorBulkIpcClient(
                 )
                 Response("OK", value)
             }
-        } ?: throw DetectorBulkUnavailableException()
-        if (result.status == "OWNER_SESSION_STALE") sessions.invalidate(ticket)
-        if (!sessions.isCurrent(ticket)) throw DetectorBulkUnavailableException()
+        } ?: throw DetectorBulkUnavailableException(DetectorBulkFailure.TRANSPORT)
+        if (result.status == "OWNER_SESSION_STALE") {
+            sessions.invalidate(ticket)
+            throw DetectorBulkUnavailableException(DetectorBulkFailure.OWNER_SESSION_STALE)
+        }
+        if (!sessions.isCurrent(ticket)) throw DetectorBulkUnavailableException(DetectorBulkFailure.STALE_CLIENT)
         return when (result.status) {
-            "OK" -> result.value ?: throw DetectorBulkUnavailableException()
+            "OK" -> result.value ?: throw DetectorBulkUnavailableException(DetectorBulkFailure.MALFORMED_RESPONSE)
+            "BUSY" -> throw DetectorBulkUnavailableException(DetectorBulkFailure.SERVER_BUSY)
+            "MALFORMED_RESPONSE" -> throw DetectorBulkUnavailableException(DetectorBulkFailure.MALFORMED_RESPONSE)
             "STORAGE_UNAVAILABLE" -> throw CandidatePayloadUnavailableException()
             "INVALID_REQUEST" -> throw IllegalArgumentException("Invalid detector bulk request.")
-            else -> throw DetectorBulkUnavailableException()
+            else -> throw DetectorBulkUnavailableException(DetectorBulkFailure.SERVER_UNAVAILABLE)
         }
     }
 }

@@ -9,11 +9,23 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 
 /**
- * One process-wide bounded lane for blocking provider calls. If Binder does
- * not respond to cancellation, no replacement thread is spawned. A caller
- * timeout includes queue time and never authorizes replay of a delivered call.
+ * Two fixed process-wide lanes: owner/UI commands and background maintenance.
+ * Neither lane can consume the other's admission capacity. The detector
+ * provider still serializes operations across both lanes under its command
+ * boundary. A stuck Binder call cannot spawn a replacement thread; timeout
+ * includes queue time and never authorizes replay of a delivered command.
  */
-internal class BoundedDetectorCall(private val timeoutMillis: Long = 5_000L) {
+internal class BoundedDetectorCall(
+    private val timeoutMillis: Long = 5_000L,
+    lane: Lane = Lane.COMMAND,
+) {
+    internal enum class Lane { COMMAND, MAINTENANCE }
+
+    private val executor = when (lane) {
+        Lane.COMMAND -> commands
+        Lane.MAINTENANCE -> maintenance
+    }
+
     init {
         require(timeoutMillis in 1..30_000L)
     }
@@ -39,9 +51,12 @@ internal class BoundedDetectorCall(private val timeoutMillis: Long = 5_000L) {
     }
 
     private companion object {
-        val executor = ThreadPoolExecutor(
+        val commands = newLane("aura-detector-ipc")
+        val maintenance = newLane("aura-detector-maintenance-ipc")
+
+        private fun newLane(name: String) = ThreadPoolExecutor(
             1, 1, 30L, TimeUnit.SECONDS, ArrayBlockingQueue<Runnable>(1),
-            { work -> Thread(work, "aura-detector-ipc").apply { isDaemon = true } },
+            { work -> Thread(work, name).apply { isDaemon = true } },
             ThreadPoolExecutor.AbortPolicy(),
         ).apply {
             allowCoreThreadTimeOut(true)

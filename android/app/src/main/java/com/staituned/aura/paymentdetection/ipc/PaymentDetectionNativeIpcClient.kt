@@ -14,7 +14,9 @@ import com.staituned.aura.paymentdetection.service.PaymentDetectorBulkEndpoint
 import com.staituned.aura.paymentdetection.ipc.PaymentDetectorSmallValues.exact
 import com.staituned.aura.paymentdetection.ipc.PaymentDetectorSmallValues.string
 
-internal class DetectorNativeUnavailableException : IllegalStateException("Detector command unavailable.")
+internal class DetectorNativeUnavailableException(
+    val ownerSessionStale: Boolean = false,
+) : IllegalStateException("Detector command unavailable.")
 
 /** Complete remote implementation. No automatic replay, no local storage fallback. */
 internal class PaymentDetectionNativeIpcClient(
@@ -109,7 +111,7 @@ internal class PaymentDetectionNativeIpcClient(
         } ?: throw DetectorNativeUnavailableException()
         if (status == "OWNER_SESSION_STALE") {
             ticket?.let(sessions::invalidate)
-            throw DetectorNativeUnavailableException()
+            throw DetectorNativeUnavailableException(ownerSessionStale = true)
         }
         if (ticket != null && !sessions.isCurrent(ticket)) throw DetectorNativeUnavailableException()
         val result = when (status) {
