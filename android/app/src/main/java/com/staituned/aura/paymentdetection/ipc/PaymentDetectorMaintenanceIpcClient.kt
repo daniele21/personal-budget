@@ -15,7 +15,7 @@ internal class PaymentDetectorMaintenanceIpcClient(
     context: Context,
     authority: String,
     detectorProcess: String,
-    bounded: BoundedDetectorCall = BoundedDetectorCall(),
+    bounded: BoundedDetectorCall = BoundedDetectorCall(lane = BoundedDetectorCall.Lane.MAINTENANCE),
 ) : PaymentDetectorMaintenanceEndpoint {
     private val connection = PrivateDetectorConnection(context, authority, detectorProcess, bounded)
 

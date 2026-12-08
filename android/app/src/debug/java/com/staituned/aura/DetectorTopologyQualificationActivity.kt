@@ -64,8 +64,9 @@ class DetectorTopologyQualificationActivity : Activity() {
                 // Fixed classifications only; never expose an exception
                 // message, stack trace, session, or candidate identifier.
                 receipt.put("error", when (failure) {
-                    is DetectorNativeUnavailableException -> "NATIVE_UNAVAILABLE"
-                    is DetectorBulkUnavailableException -> "BULK_UNAVAILABLE"
+                    is DetectorNativeUnavailableException ->
+                        if (failure.ownerSessionStale) "OWNER_SESSION_STALE" else "NATIVE_UNAVAILABLE"
+                    is DetectorBulkUnavailableException -> "BULK_" + failure.failure.name
                     is CandidatePayloadUnavailableException -> "PAYLOAD_UNAVAILABLE"
                     is CandidateNotFoundException -> "CANDIDATE_NOT_FOUND"
                     is IllegalArgumentException -> "ARGUMENT_INVALID"
@@ -133,18 +134,29 @@ class DetectorTopologyQualificationActivity : Activity() {
             }
             "owner-change" -> {
                 check(qualified)
+                receipt.put("stage", "owner-register")
                 registerFixtureOwner(native)
+                receipt.put("stage", "owner-before-list")
                 check(native.listCandidates().isNotEmpty())
+                receipt.put("stage", "owner-stale-register")
                 val stale = PaymentDetectionNativeRoute.endpoint(app)
                 stale.registerOwner(OWNER)
                 registered = false
+                receipt.put("stage", "owner-switch")
                 native.registerOwner(OTHER_OWNER)
+                receipt.put("stage", "owner-after-list")
                 check(native.listCandidates().isEmpty())
                 check(!native.getSettings().requestedEnabled)
-                check(runCatching { stale.updateSettings(true, setOf(SOURCE)) }.isFailure)
-                check(runCatching { stale.purge(NativePurgeReason.LOGOUT) }.isFailure)
+                receipt.put("stage", "owner-stale-update")
+                val rejectedUpdate = runCatching { stale.updateSettings(true, setOf(SOURCE)) }.exceptionOrNull()
+                check(rejectedUpdate is DetectorNativeUnavailableException && rejectedUpdate.ownerSessionStale)
+                receipt.put("stage", "owner-stale-purge")
+                val rejectedPurge = runCatching { stale.purge(NativePurgeReason.LOGOUT) }.exceptionOrNull()
+                check(rejectedPurge is DetectorNativeUnavailableException && rejectedPurge.ownerSessionStale)
                 check(!native.getSettings().requestedEnabled)
+                receipt.put("stage", "owner-logout")
                 native.purge(NativePurgeReason.LOGOUT)
+                receipt.put("stage", "owner-scheduling")
                 check(maintenance.recoveryScheduling() == RecoverySchedulingDecision.DISABLE)
                 receipt.put("ownerIsolation", true)
                 return

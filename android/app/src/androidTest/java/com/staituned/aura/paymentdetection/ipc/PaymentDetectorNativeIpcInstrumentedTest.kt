@@ -97,13 +97,19 @@ class PaymentDetectorNativeIpcInstrumentedTest {
             old.updateSettings(true, setOf("com.staituned.aura.syntheticnotifications"))
             current.registerOwner("detector-ipc-probe-other-owner")
             assertFalse(current.getSettings().requestedEnabled)
-            assertThrows(DetectorNativeUnavailableException::class.java) {
+            assertTrue(assertThrows(DetectorNativeUnavailableException::class.java) {
                 old.updateSettings(true, setOf("com.staituned.aura.syntheticnotifications"))
-            }
-            assertThrows(DetectorBulkUnavailableException::class.java) { oldBulk.recoverAcceptance(emptySet()) }
+            }.ownerSessionStale)
+            assertEquals(DetectorBulkFailure.OWNER_SESSION_STALE,
+                assertThrows(DetectorBulkUnavailableException::class.java) {
+                    oldBulk.recoverAcceptance(emptySet())
+                }.failure)
+
             assertThrows(DetectorNativeUnavailableException::class.java) { old.getSettings() }
             assertThrows(DetectorBulkUnavailableException::class.java) { oldBulk.listCandidates() }
-            assertThrows(DetectorNativeUnavailableException::class.java) { old.purge(NativePurgeReason.LOGOUT) }
+            assertTrue(assertThrows(DetectorNativeUnavailableException::class.java) {
+                old.purge(NativePurgeReason.LOGOUT)
+            }.ownerSessionStale)
             assertFalse(current.getSettings().requestedEnabled)
             current.registerOwner("detector-ipc-probe-owner")
             val second = registerSession()

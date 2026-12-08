@@ -60,3 +60,25 @@ across detector death so the existing client must retain its session.
 Split diagnostic stages and classify exceptions by fixed codes; no
 read or mutation replay, timeout increase, or weakened persistence/grant
 assertion. All qualification gates remain required on the corrected head.
+
+## Second qualification run: isolate maintenance admission
+
+Exact HEAD 890dcbe, hosted 48125241379: all normal gates, baseline and
+isolated probes, actual topology upgrade, UI death, detector death,
+acceptance recovery/invalidation, revoke and rollback passed. Final owner
+transition failed with BULK_UNAVAILABLE. Mac succeeded. Logs did not
+identify whether it was before or after the transition. A structural
+admission defect exists: recovery worker, cleanup worker, scheduler and UI
+share one worker and one queued request, so two background calls can
+reject an owner command immediately. Split into two fixed process-wide
+lanes (one worker plus one queued each); small and bulk commands still
+share their command lane, maintenance shares its separate lane. Detector
+owner-command serialization remains unchanged, so this is not concurrent
+owner mutation or a guarantee against a server-side stall. No extra
+threads on timeout, no replay, no changed deadlines. Unit test saturates
+maintenance and checks command admission. Actual owner-stage receipt now
+classifies fixed failure categories and exact stages. Stale mutation/purge
+must be explicitly rejected by server owner-session check, not merely fail
+transport; synthetic instrumentation verifies the same. No assertion
+weakened. This addresses an identified design defect; causality for the
+previous BULK_UNAVAILABLE remains to be confirmed on the new exact head.

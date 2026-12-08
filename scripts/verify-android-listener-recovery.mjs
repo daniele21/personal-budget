@@ -336,8 +336,8 @@ async function topologyCommand(mode) {
     }
     if (result?.request === request) {
       if (result.ok !== true) {
-        const stages = ['route', 'seed', 'probe', 'checkpoint', 'exercise', 'owner-change', 'cleanup', 'register', 'settings', 'candidates', 'maintenance', 'acceptance', 'get-candidate', 'candidates-after-acceptance', 'fixture', 'diagnostics', 'access', 'receipt'];
-        const errors = ['NATIVE_UNAVAILABLE', 'BULK_UNAVAILABLE', 'PAYLOAD_UNAVAILABLE', 'CANDIDATE_NOT_FOUND', 'ARGUMENT_INVALID', 'CHECK_FAILED', 'UNEXPECTED'];
+        const stages = ['route', 'seed', 'probe', 'checkpoint', 'exercise', 'owner-change', 'owner-register', 'owner-before-list', 'owner-stale-register', 'owner-switch', 'owner-after-list', 'owner-stale-update', 'owner-stale-purge', 'owner-logout', 'owner-scheduling', 'cleanup', 'register', 'settings', 'candidates', 'maintenance', 'acceptance', 'get-candidate', 'candidates-after-acceptance', 'fixture', 'diagnostics', 'access', 'receipt'];
+        const errors = ['NATIVE_UNAVAILABLE', 'OWNER_SESSION_STALE', 'BULK_NO_SESSION', 'BULK_TRANSPORT', 'BULK_SERVER_BUSY', 'BULK_OWNER_SESSION_STALE', 'BULK_MALFORMED_RESPONSE', 'BULK_STALE_CLIENT', 'BULK_SERVER_UNAVAILABLE', 'PAYLOAD_UNAVAILABLE', 'CANDIDATE_NOT_FOUND', 'ARGUMENT_INVALID', 'CHECK_FAILED', 'UNEXPECTED'];
         const stage = stages.includes(result.stage) ? result.stage : 'unknown';
         const error = errors.includes(result.error) ? result.error : 'unknown';
         throw new Error('Topology command failed: ' + mode + ' / ' + stage + ' / ' + error);

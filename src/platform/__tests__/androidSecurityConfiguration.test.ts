@@ -431,6 +431,9 @@ describe('Android security configuration', () => {
     expect(protocol).toContain('Binder.getCallingUid() != Process.myUid()');
     expect(protocol).toContain('extras.keySet() != setOf("version")');
     expect(bounded).toContain('ArrayBlockingQueue<Runnable>(1)');
+    expect(bounded).toContain('Lane.COMMAND -> commands');
+    expect(bounded).toContain('Lane.MAINTENANCE -> maintenance');
+    expect(client).toContain('BoundedDetectorCall(lane = BoundedDetectorCall.Lane.MAINTENANCE)');
     expect(bounded).toContain('task.get(timeoutMillis, TimeUnit.MILLISECONDS)');
     expect(bounded).toContain('executor.remove(task)');
   });
@@ -485,7 +488,7 @@ describe('Android security configuration', () => {
     expect(small).toContain('ownerBoundary.run');
     expect(small).toContain('OWNER_SESSION_STALE');
     expect(bulk.indexOf('ownerBoundary.requireCurrent(session)')).toBeLessThan(bulk.indexOf('owner.recoverAcceptance(ids)'));
-    expect(client.indexOf('val value = decode(stream)')).toBeLessThan(client.indexOf('DetectorNativeMethod.VERIFY_SESSION.wire'));
+    expect(client.indexOf('decode(stream)')).toBeLessThan(client.indexOf('DetectorNativeMethod.VERIFY_SESSION.wire'));
     expect(client).toContain('sessions.isCurrent(ticket)');
     expect(gate).toContain('invalidateAll()');
     expect(gate).toContain('transition.tryLock()');
@@ -597,7 +600,9 @@ describe('Android security configuration', () => {
     expect(topologyHarness).toContain('if (registered) return');
     expect(topologyHarness).toContain('fixture.payload.amountMinorUnits == 1234L');
     expect(topologyHarness).toContain('native.getCandidate(id)');
-    expect(topologyHarness).toContain('is DetectorNativeUnavailableException -> "NATIVE_UNAVAILABLE"');
+    expect(topologyHarness).toContain('rejectedUpdate.ownerSessionStale');
+    expect(topologyHarness).toContain('rejectedPurge.ownerSessionStale');
+    expect(topologyHarness).toContain('is DetectorBulkUnavailableException -> "BULK_" + failure.failure.name');
     expect(verifier).toContain('afterDetectorDeath.uiPid === afterUiDeath.uiPid');
     expect(verifier).toContain('Actual V2 topology upgrade preserves grant and encrypted candidate: PASS');
     expect(verifier).toContain('Actual V2 topology rollback preserves grant and encrypted candidate: PASS');
