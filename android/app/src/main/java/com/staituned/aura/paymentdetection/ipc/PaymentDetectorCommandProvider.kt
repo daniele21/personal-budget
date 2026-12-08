@@ -20,9 +20,8 @@ import com.staituned.aura.paymentdetection.service.PaymentDetectorMaintenanceCom
 class PaymentDetectorCommandProvider : ContentProvider() {
     private val dispatcher by lazy {
         val app = checkNotNull(context).applicationContext
-        val ownerBoundary = PaymentDetectorOwnerCommandBoundary(commandLock) {
-            PaymentDetectionPrivacyStore(app).activeOwnerSession()
-        }
+        val owner = PaymentDetectionPrivacyStore(app)
+        val ownerBoundary = PaymentDetectorOwnerCommandBoundary(commandLock, owner, owner::activeOwnerSession)
         PaymentDetectorCommandDispatcher(
             ownerBoundary = ownerBoundary,
             native = { PaymentDetectionNativeController(app) },

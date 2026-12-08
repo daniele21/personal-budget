@@ -26,9 +26,8 @@ import com.staituned.aura.paymentdetection.data.PaymentDetectionSettingsStore
 class PaymentDetectorIpcProbeProvider : ContentProvider() {
     private val ownerBoundary by lazy {
         val app = checkNotNull(context).applicationContext
-        PaymentDetectorOwnerCommandBoundary(PaymentDetectorIsolatedProbeState.lock) {
-            PaymentDetectionPrivacyStore(app, namespace = NAMESPACE).activeOwnerSession()
-        }
+        val owner = PaymentDetectionPrivacyStore(app, namespace = NAMESPACE)
+        PaymentDetectorOwnerCommandBoundary(PaymentDetectorIsolatedProbeState.lock, owner, owner::activeOwnerSession)
     }
 
     override fun onCreate(): Boolean = true
