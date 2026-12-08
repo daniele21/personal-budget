@@ -11,6 +11,7 @@ import com.getcapacitor.annotation.CapacitorPlugin
 import com.getcapacitor.annotation.Permission
 import com.getcapacitor.annotation.PermissionCallback
 import com.staituned.aura.paymentdetection.data.NativePurgeReason
+import com.staituned.aura.paymentdetection.data.PaymentDetectorCommandArguments
 import com.staituned.aura.paymentdetection.data.CandidateNotFoundException
 import com.staituned.aura.paymentdetection.data.CandidatePayloadUnavailableException
 import com.staituned.aura.paymentdetection.data.CandidateStateException
@@ -71,8 +72,9 @@ class PaymentDetectionPrivacyPlugin : Plugin() {
 
     @PluginMethod
     fun registerOwner(call: PluginCall) {
-        val firebaseUid = call.getString("firebaseUid")
-        if (firebaseUid.isNullOrBlank() || firebaseUid.length > MAX_UID_LENGTH) {
+        val firebaseUid = try {
+            PaymentDetectorCommandArguments.ownerUid(call.getString("firebaseUid"))
+        } catch (_: IllegalArgumentException) {
             call.reject("Unable to register the native owner.", "OWNER_INVALID")
             return
         }
@@ -406,7 +408,6 @@ class PaymentDetectionPrivacyPlugin : Plugin() {
 
     companion object {
         private const val POST_NOTIFICATIONS_ALIAS = "postNotifications"
-        private const val MAX_UID_LENGTH = 256
         private const val CANDIDATE_CHANGED_EVENT = "candidateChanged"
     }
 }

@@ -37,6 +37,13 @@ class PaymentDetectorIpcProbeProvider : ContentProvider() {
                 }
             }
         }
+        if (PaymentDetectorNativeProtocol.recognizes(method)) {
+            return synchronized(PaymentDetectorIsolatedProbeState.lock) {
+                PaymentDetectorNativeProtocol.respond(method, arg, extras) {
+                    SyntheticNativeEndpoint(checkNotNull(context).applicationContext)
+                }
+            }
+        }
         if (PaymentDetectorBulkProtocol.recognizes(method)) {
             return PaymentDetectorBulkProtocol.respond(method, arg, extras) {
                 SyntheticAcceptanceRecoveryCommands(checkNotNull(context).applicationContext)
