@@ -17,7 +17,7 @@ class PaymentListenerRecoveryWorker(
 ) : Worker(appContext, workerParameters) {
     override fun doWork(): Result =
         when (
-            PaymentDetectorMaintenanceCommands(applicationContext).recoverListener()
+            PaymentDetectorMaintenanceRoute.endpoint(applicationContext).recoverListener()
         ) {
             PaymentListenerRecoveryResult.FAILED,
             PaymentListenerRecoveryResult.SETTINGS_FAILURE -> Result.retry()
@@ -60,11 +60,16 @@ object PaymentListenerRecoveryScheduler {
     )
 
     @JvmStatic
-    fun sync(context: Context) {
+    fun sync(context: Context) = requestSync(context, replaceImmediate = false)
+
+    /** Remote repair is a hint: check current opt-in before scheduling work. */
+    internal fun syncForRepair(context: Context) = requestSync(context, replaceImmediate = true)
+
+    private fun requestSync(context: Context, replaceImmediate: Boolean) {
         val appContext = context.applicationContext
         PaymentDetectorSchedulerOwner.requireDefaultProcess(appContext)
         reconciler.request(
-            read = { PaymentDetectorMaintenanceCommands(appContext).recoveryScheduling() },
+            read = { PaymentDetectorMaintenanceRoute.endpoint(appContext).recoveryScheduling() },
             apply = { decision ->
                 when (decision) {
                     RecoverySchedulingDecision.PRESERVE_EXISTING -> Unit
@@ -76,7 +81,10 @@ object PaymentListenerRecoveryScheduler {
                         cancelLegacy(appContext)
                         schedule(appContext)
                         // Do not cancel a pending recovery on each getStatus().
-                        enqueueImmediate(appContext, ExistingWorkPolicy.KEEP)
+                        enqueueImmediate(
+                            appContext,
+                            if (replaceImmediate) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
+                        )
                     }
                 }
             },

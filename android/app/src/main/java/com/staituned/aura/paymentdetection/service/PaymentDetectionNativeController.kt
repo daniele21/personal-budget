@@ -58,14 +58,14 @@ internal class PaymentDetectionNativeController(context: Context) : PaymentDetec
         if (ownerChanged) {
             PaymentDetectionListenerRuntime.resetDiagnostics()
         }
-        PaymentListenerRecoveryScheduler.sync(context)
+        PaymentDetectorScheduleSignals.reconcile(context)
     }
 
     override fun purge(reason: NativePurgeReason) {
         candidateNotifier.cancelAll()
         privacyStore.purge(reason)
         PaymentDetectionListenerRuntime.resetDiagnostics()
-        PaymentListenerRecoveryScheduler.cancel(context)
+        PaymentDetectorScheduleSignals.cancel(context)
     }
 
     override fun getSettings() = settingsStore.getSettings()
@@ -82,10 +82,10 @@ internal class PaymentDetectionNativeController(context: Context) : PaymentDetec
     ): PaymentDetectionSettings {
         val settings = settingsStore.updateSettings(requestedEnabled, selectedPackages)
         if (settings.requestedEnabled) {
-            PaymentListenerRecoveryScheduler.sync(context)
+            PaymentDetectorScheduleSignals.reconcile(context)
             recoverNotificationListenerIfNeeded(settings)
         } else {
-            PaymentListenerRecoveryScheduler.cancel(context)
+            PaymentDetectorScheduleSignals.cancel(context)
             candidateNotifier.cancelAll()
         }
         return settings
@@ -97,7 +97,7 @@ internal class PaymentDetectionNativeController(context: Context) : PaymentDetec
 
     override fun repairNotificationListener(): Boolean {
         if (!accessController.repairListenerIfGranted()) return false
-        PaymentListenerRecoveryScheduler.runSoon(context)
+        PaymentDetectorScheduleSignals.repair(context)
         return true
     }
 
@@ -180,6 +180,6 @@ internal class PaymentDetectionNativeController(context: Context) : PaymentDetec
     private fun recoverNotificationListenerIfNeeded(settings: PaymentDetectionSettings) {
         if (!settings.requestedEnabled) return
         PaymentListenerRecoveryCoordinator(context).recoverNow()
-        PaymentListenerRecoveryScheduler.sync(context)
+        PaymentDetectorScheduleSignals.reconcile(context)
     }
 }

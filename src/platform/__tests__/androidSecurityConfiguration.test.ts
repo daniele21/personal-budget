@@ -270,8 +270,8 @@ describe('Android security configuration', () => {
     expect(recoveryCoordinator).not.toContain('PaymentDetectionListenerRuntime.isConnected()');
     expect(recoveryWorker).not.toMatch(/PaymentDetectionPrivacyStore|PaymentDetectionSettingsStore|PaymentDetectionListenerRuntime/);
     expect(cleanupWorker).not.toMatch(/PaymentCandidateRepository|PaymentDetectionPrivacyStore/);
-    expect(recoveryWorker).toContain('PaymentDetectorMaintenanceCommands(applicationContext).recoverListener()');
-    expect(recoveryWorker).toContain('PaymentDetectorMaintenanceCommands(appContext).recoveryScheduling()');
+    expect(recoveryWorker).toContain('PaymentDetectorMaintenanceRoute.endpoint(applicationContext).recoverListener()');
+    expect(recoveryWorker).toContain('PaymentDetectorMaintenanceRoute.endpoint(appContext).recoveryScheduling()');
     expect(recoveryWorker).toContain('reconciler.request(');
     expect(recoveryWorker).toContain('reconciler.invalidateAndRun { cancelCurrent(context) }');
     expect(recoveryWorker).toContain('PaymentDetectorSchedulerOwner.requireDefaultProcess(appContext)');
@@ -283,7 +283,7 @@ describe('Android security configuration', () => {
     expect(schedulingReconciler).toContain('pending = Request(++generation, read, apply)');
     expect(schedulingReconciler).toContain('pending = null');
     expect(schedulingReconciler).toContain('RecoverySchedulingDecision.PRESERVE_EXISTING');
-    expect(cleanupWorker).toContain('PaymentDetectorMaintenanceCommands(applicationContext).cleanupCandidates()');
+    expect(cleanupWorker).toContain('PaymentDetectorMaintenanceRoute.endpoint(applicationContext).cleanupCandidates()');
     expect(cleanupWorker).toContain('CandidateCleanupOutcome.UNAVAILABLE -> Result.retry()');
     expect(maintenanceCommands).toContain('PaymentListenerRecoveryCoordinator(context).recoverNow()');
     expect(maintenanceCommands).toContain('PaymentCandidateRepository(context = context, privacyStore = privacyStore).cleanup()');
@@ -469,6 +469,32 @@ describe('Android security configuration', () => {
     expect(client).not.toMatch(/PaymentCandidateRepository|PaymentDetectionPrivacyStore|PaymentDetectionSettingsStore/);
     expect(values).not.toMatch(/Serializable|Parcelable|PaymentCandidateEntity|technicalFingerprint|semanticFingerprint/);
     expect(readProjectFile('android/app/src/main/AndroidManifest.xml')).not.toContain('SyntheticNativeEndpoint');
+  });
+
+  it('routes maintenance and scheduling through their single process owners', () => {
+    const root = 'android/app/src/main/java/com/staituned/aura/paymentdetection/';
+    const owner = readProjectFile(root + 'data/PaymentDetectorStorageOwner.kt');
+    const route = readProjectFile(root + 'service/PaymentDetectorMaintenanceRoute.kt');
+    const signals = readProjectFile(root + 'service/PaymentDetectorScheduleSignals.kt');
+    const receiver = readProjectFile(root + 'service/PaymentDetectorScheduleSignalReceiver.kt');
+    const controller = readProjectFile(root + 'service/PaymentDetectionNativeController.kt');
+    const manifest = readProjectFile('android/app/src/main/AndroidManifest.xml');
+    expect(owner).toContain('Application.getProcessName() != productionProcessName(context)');
+    expect(owner).toContain('fun productionProcessName(context: Context): String = context.packageName');
+    expect(route).toContain('PaymentDetectorSchedulerOwner.requireDefaultProcess(app)');
+    expect(route).toContain('if (ownerProcess == app.packageName)');
+    expect(route).toContain('PaymentDetectorMaintenanceIpcClient(app, authority(app), ownerProcess)');
+    expect(route).not.toMatch(/catch\s*\(|getOrElse/);
+    expect(controller).not.toContain('PaymentListenerRecoveryScheduler.');
+    expect(controller).toContain('PaymentDetectorScheduleSignals.cancel(context)');
+    expect(controller).toContain('PaymentDetectorScheduleSignals.repair(context)');
+    expect(signals).toContain('PaymentDetectorStorageOwner.requireProductionProcess(app)');
+    expect(signals).toContain('app.sendBroadcast(intent(app, hint))');
+    expect(signals).not.toMatch(/putExtra|putExtras|import androidx\.work|WorkManager\.getInstance/);
+    expect(receiver).toContain('PaymentDetectorSchedulerOwner.requireDefaultProcess(app)');
+    expect(receiver).toContain('if (PaymentDetectorStorageOwner.productionProcessName(app) == app.packageName) return');
+    expect(receiver).toContain('PaymentListenerRecoveryScheduler.syncForRepair(app)');
+    expect(manifest).toMatch(/<receiver\s+android:name="\.paymentdetection\.service\.PaymentDetectorScheduleSignalReceiver"\s+android:exported="false"\s*\/>/);
   });
 
   it('keeps listener recovery verification emulator-only and redacted', () => {

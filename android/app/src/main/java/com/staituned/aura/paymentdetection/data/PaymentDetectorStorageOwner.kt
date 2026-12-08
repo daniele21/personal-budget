@@ -19,8 +19,12 @@ internal object PaymentDetectorStorageOwner {
     const val PRODUCTION_NAMESPACE = "payment_detection"
     const val PRODUCTION_DATABASE = "aura_${PRODUCTION_NAMESPACE}_candidates.db"
 
+    // The production switch changes this owner together with the Manifest.
+    // Keep the current process until the migration is explicitly qualified.
+    fun productionProcessName(context: Context): String = context.packageName
+
     fun requireProductionProcess(context: Context) {
-        if (Application.getProcessName() != context.packageName) {
+        if (Application.getProcessName() != productionProcessName(context)) {
             throw WrongPaymentDetectorStorageProcessException()
         }
     }
