@@ -1,0 +1,191 @@
+package com.staituned.aura
+
+import android.app.Activity
+import android.content.ComponentName
+import android.os.Build
+import android.os.Bundle
+import android.os.Process
+import android.util.AtomicFile
+import com.staituned.aura.paymentdetection.data.NativePurgeReason
+import com.staituned.aura.paymentdetection.data.PaymentDetectionPrivacyStore
+import com.staituned.aura.paymentdetection.data.PaymentDetectorStorageOwner
+import com.staituned.aura.paymentdetection.data.WrongPaymentDetectorStorageProcessException
+import com.staituned.aura.paymentdetection.events.PaymentCandidateInvalidation
+import com.staituned.aura.paymentdetection.ipc.PaymentDetectionNativeIpcClient
+import com.staituned.aura.paymentdetection.ipc.PaymentDetectorMaintenanceIpcClient
+import com.staituned.aura.paymentdetection.listener.AuraNotificationListenerService
+import com.staituned.aura.paymentdetection.listener.AuraNotificationListenerServiceV2
+import com.staituned.aura.paymentdetection.notification.PaymentCandidateActionReceiver
+import com.staituned.aura.paymentdetection.service.CandidateCleanupOutcome
+import com.staituned.aura.paymentdetection.service.PaymentDetectionNativeEndpoint
+import com.staituned.aura.paymentdetection.service.PaymentDetectionNativeRoute
+import com.staituned.aura.paymentdetection.service.PaymentDetectorMaintenanceRoute
+import com.staituned.aura.paymentdetection.service.PaymentDetectorScheduleSignalReceiver
+import com.staituned.aura.paymentdetection.service.RecoverySchedulingDecision
+import org.json.JSONObject
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+/**
+ * Debug API36 emulator only. Fixed synthetic owner/source, no caller-supplied
+ * account, candidate, notification or payment data. Receipts contain only
+ * counts/booleans and a host-generated test request ID, never candidate IDs.
+ */
+class DetectorTopologyQualificationActivity : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val mode = intent.getStringExtra("mode")
+        val request = intent.getStringExtra("request")
+        if (!packageName.endsWith(".debug") ||
+            Build.VERSION.SDK_INT != 36 ||
+            Build.HARDWARE !in setOf("ranchu", "goldfish") ||
+            !File(filesDir, HOST_OPT_IN).isFile ||
+            request == null || !request.matches(Regex("^[a-f0-9]{32}$")) ||
+            mode !in setOf("seed", "probe", "checkpoint", "exercise", "owner-change", "cleanup")
+        ) {
+            finish()
+            return
+        }
+        Thread({
+            val receipt = JSONObject().put("request", request).put("stage", "route")
+            try {
+                execute(checkNotNull(mode), receipt)
+                receipt.put("ok", true)
+            } catch (_: Exception) {
+                // Do not leak exception messages or personal data in a receipt.
+                receipt.put("ok", false)
+            }
+            try {
+                val file = AtomicFile(File(filesDir, RECEIPT))
+                val output = file.startWrite()
+                try {
+                    output.write(receipt.toString().toByteArray(Charsets.UTF_8))
+                    file.finishWrite(output)
+                } catch (_: Exception) {
+                    file.failWrite(output)
+                }
+            } finally {
+                runOnUiThread { finish() }
+            }
+        }, "aura-topology-qualification").start()
+    }
+
+    private fun execute(mode: String, receipt: JSONObject) {
+        val app = applicationContext
+        val ownerProcess = PaymentDetectorStorageOwner.productionProcessName(app)
+        val qualified = ownerProcess != packageName
+        val native = PaymentDetectionNativeRoute.endpoint(app)
+        val maintenance = PaymentDetectorMaintenanceRoute.endpoint(app)
+        check((native is PaymentDetectionNativeIpcClient) == qualified)
+        check((maintenance is PaymentDetectorMaintenanceIpcClient) == qualified)
+        val pm = packageManager
+        listOf(AuraNotificationListenerService::class.java, AuraNotificationListenerServiceV2::class.java).forEach {
+            check(pm.getServiceInfo(ComponentName(app, it), android.content.pm.PackageManager.MATCH_DISABLED_COMPONENTS).processName == ownerProcess)
+        }
+        check(pm.getReceiverInfo(ComponentName(app, PaymentCandidateActionReceiver::class.java), 0).processName == ownerProcess)
+        val scheduler = pm.getReceiverInfo(ComponentName(app, PaymentDetectorScheduleSignalReceiver::class.java), 0)
+        check(!scheduler.exported && scheduler.processName == packageName)
+        if (qualified) {
+            val provider = checkNotNull(pm.resolveContentProvider(PaymentDetectorStorageOwner.productionAuthority(app), 0))
+            check(!provider.exported && !provider.grantUriPermissions && provider.processName == ownerProcess)
+            check(runCatching { PaymentDetectionPrivacyStore(app) }.exceptionOrNull() is WrongPaymentDetectorStorageProcessException)
+        }
+        val prefs = getSharedPreferences("aura_topology_qualification", MODE_PRIVATE)
+        receipt.put("qualified", qualified)
+        receipt.put("uiPid", Process.myPid())
+        receipt.put("stage", mode)
+        when (mode) {
+            "seed" -> {
+                check(!qualified)
+                native.initialize()
+                native.purge(NativePurgeReason.LOCAL_RESET)
+                native.registerOwner(OWNER)
+                native.updateSettings(true, setOf(SOURCE))
+                check(prefs.edit().clear().commit())
+            }
+            "cleanup" -> {
+                native.purge(NativePurgeReason.LOCAL_RESET)
+                check(prefs.edit().clear().commit())
+                return
+            }
+            "owner-change" -> {
+                check(qualified)
+                native.registerOwner(OWNER)
+                check(native.listCandidates().isNotEmpty())
+                val stale = PaymentDetectionNativeRoute.endpoint(app)
+                stale.registerOwner(OWNER)
+                native.registerOwner(OTHER_OWNER)
+                check(native.listCandidates().isEmpty())
+                check(!native.getSettings().requestedEnabled)
+                check(runCatching { stale.updateSettings(true, setOf(SOURCE)) }.isFailure)
+                check(runCatching { stale.purge(NativePurgeReason.LOGOUT) }.isFailure)
+                check(!native.getSettings().requestedEnabled)
+                native.purge(NativePurgeReason.LOGOUT)
+                check(maintenance.recoveryScheduling() == RecoverySchedulingDecision.DISABLE)
+                receipt.put("ownerIsolation", true)
+                return
+            }
+            else -> native.registerOwner(OWNER)
+        }
+
+        receipt.put("stage", "settings")
+        val settings = native.getSettings()
+        check(settings.requestedEnabled && settings.selectedPackages == setOf(SOURCE))
+        receipt.put("stage", "candidates")
+        val before = native.listCandidates()
+        if (mode == "checkpoint") {
+            val candidate = before.single()
+            check(candidate.sourceAppId == "aura-synthetic-source")
+            check(candidate.payload.amountMinorUnits == 1234L)
+            check(prefs.edit().putString("fixture", candidate.id).commit())
+        }
+        if (mode == "exercise") {
+            check(qualified)
+            receipt.put("stage", "maintenance")
+            native.initialize()
+            check(maintenance.recoveryScheduling() == RecoverySchedulingDecision.ENABLE)
+            check(maintenance.cleanupCandidates() == CandidateCleanupOutcome.COMPLETED)
+            receipt.put("stage", "acceptance")
+            exerciseAcceptance(native, before.single().id)
+        }
+        receipt.put("stage", "receipt")
+        val candidates = native.listCandidates()
+        val expected = prefs.getString("fixture", null)
+        val fixture = candidates.singleOrNull()
+        val diag = native.diagnostics()
+        val access = native.accessSnapshot()
+        receipt.put("pending", candidates.size)
+        receipt.put("sameFixture", expected != null && fixture?.id == expected &&
+            native.getCandidate(expected).payload.amountMinorUnits == 1234L)
+        receipt.put("enabled", settings.requestedEnabled)
+        receipt.put("connected", access.listenerConnected)
+        receipt.put("approved", access.androidFrameworkV2Approved == true)
+        receipt.put("selectedCallbacks", diag.selectedCallbacks)
+        receipt.put("exact", diag.exactMatches)
+        receipt.put("persisted", diag.createdCandidates + diag.updatedCandidates)
+        receipt.put("legacyConnections", diag.legacyListenerConnections)
+    }
+
+    private fun exerciseAcceptance(native: PaymentDetectionNativeEndpoint, id: String) {
+        val invalidated = CountDownLatch(1)
+        PaymentCandidateInvalidation.subscribe(applicationContext) {
+            invalidated.countDown()
+        }.use {
+            val reservation = native.beginAcceptance(id)
+            check(reservation.candidate.id == id)
+            val result = native.recoverAcceptance(emptySet())
+            check(result.completedCandidateIds.isEmpty() && result.returnedToPendingCandidateIds == setOf(id))
+            check(invalidated.await(5, TimeUnit.SECONDS))
+        }
+        check(native.listCandidates().single().id == id)
+    }
+
+    companion object {
+        private const val OWNER = "aura-topology-qualification-owner"
+        private const val OTHER_OWNER = "aura-topology-qualification-other"
+        private const val SOURCE = "com.staituned.aura.syntheticnotifications"
+        private const val RECEIPT = "aura_detector_topology_qualification.json"
+        private const val HOST_OPT_IN = "aura_detector_topology_host_opt_in"
+    }
+}

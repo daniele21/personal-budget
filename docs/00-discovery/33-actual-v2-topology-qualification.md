@@ -1,0 +1,44 @@
+# Actual V2 topology qualification (debug emulator only)
+
+Refs #68/#77/#65, Plans 18–19, #107/#108. The real listener and action
+receiver, real command provider, privacy/preferences/Room owner and native
+controller run in the same dedicated process in an **opt-in debug build**.
+Default and release builds retain the original process owner and manifest.
+The Gradle property auraDetectorQualification=true selects a separate debug
+manifest and matching owner resource; any release task with the property
+enabled fails. No package suffix or ComponentName changes between the two
+debug APKs. No production migration or release authorization.
+
+The existing API36 host verifier first runs its full baseline and isolated
+synthetic probe regressions. The CI job explicitly opts into the additional
+topology experiment with --qualify-actual-topology; ordinary invocation
+keeps the existing verifier. The additional experiment clears only the
+Aura debug package on the dedicated disposable emulator before seeding its
+synthetic fixture. On that emulator it then builds
+and installs two debug topologies over the same package and synthetic
+fixture, checks live system V2 binding and preserved grant and encrypted
+candidate identity/payload on both upgrade and rollback, confirms the
+default process cannot open real owner storage, kills the exact UI and
+detector processes separately and posts from the external synthetic test
+source before launching a probe, verifies actual persisted callback
+counters, private maintenance commands, acceptance recovery and invalidation,
+grant revocation, then stale owner change/logout rejection. The alternate
+manifest excludes the original synthetic IPC probe and local-store setup
+activity; the new activity additionally requires a host-created private
+opt-in marker, removed in cleanup. Debug receipts are fixed synthetic
+counts/booleans only (plus host-generated request ID and UI PID). Internal
+fixture identity is kept only in the debug emulator's private test prefs.
+Baseline topology restored and test source removed in finally. Guard against
+cleanup on a device which failed dedicated-emulator validation.
+
+Validation profile FULL / REMOTE_AUTOMATED because build selection and
+existing CI execution path change. Normal JVM/lint/R8/hosted regression and
+API36 instrumentation must still pass; the actual topology host verifier
+adds a required migration experiment. The existing Mac host lane has no
+emulator, so it cannot replace the hosted topology proof.
+
+The qualification does not yet test Play-signed real-device migration,
+physical prolonged idle, OEM binding refusal, actual auth callback
+ordering, or guarantee completion of a timed-out lifecycle mutation.
+Plan 18 real A56 evidence and release decision remain open. No production
+Manifest switch, personal-data experiment, or root-cause claim.

@@ -24,6 +24,14 @@ apply plugin: 'kotlin-android'
 apply plugin: 'kotlin-kapt'
 apply plugin: 'com.google.gms.google-services'
 
+// Opt-in emulator qualification of the actual detector topology. Never
+// change the distribution APK or ordinary debug test topology.
+def auraDetectorQualification = providers.gradleProperty("auraDetectorQualification").orElse("false").get()
+if (!(auraDetectorQualification in ["true", "false"])) {
+    throw new GradleException("auraDetectorQualification must be true or false.")
+}
+def auraDetectorQualificationEnabled = auraDetectorQualification == "true"
+
 def auraReleaseSigningEnvironment = [
     storeFile: System.getenv("AURA_ANDROID_UPLOAD_STORE_FILE"),
     storePassword: System.getenv("AURA_ANDROID_UPLOAD_STORE_PASSWORD"),
@@ -37,6 +45,9 @@ def auraReleaseSigningConfigured = auraReleaseSigningEnvironment.values().every 
 gradle.taskGraph.whenReady { taskGraph ->
     def auraReleaseTaskRequested = taskGraph.allTasks.any {
         it.path.toLowerCase().contains("release")
+    }
+    if (auraReleaseTaskRequested && auraDetectorQualificationEnabled) {
+        throw new GradleException("Detector topology qualification is debug-only.")
     }
     if (auraReleaseTaskRequested && !auraReleaseSigningConfigured) {
         throw new GradleException(
@@ -55,6 +66,7 @@ android {
         versionCode auraVersionCode
         versionName auraVersionName
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        resValue "bool", "payment_detector_qualification", "false"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
@@ -73,6 +85,7 @@ android {
     }
     buildTypes {
         debug {
+            resValue "bool", "payment_detector_qualification", auraDetectorQualification
             applicationIdSuffix ".debug"
             versionNameSuffix "-debug"
             resValue "string", "app_name", "Aura Dev"
@@ -97,6 +110,9 @@ android {
         jvmTarget = JavaVersion.VERSION_21.toString()
     }
     sourceSets {
+        if (auraDetectorQualificationEnabled) {
+            debug.manifest.srcFile("src/detectorQualification/AndroidManifest.xml")
+        }
         androidTest.assets.srcDirs += files("$projectDir/schemas".toString())
     }
 }

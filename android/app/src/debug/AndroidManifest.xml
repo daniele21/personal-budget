@@ -22,6 +22,13 @@
             </intent-filter>
         </service>
 
+        <!-- Fixed synthetic input, guarded by debug API36 emulator checks. -->
+        <activity
+            android:name=".DetectorTopologyQualificationActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+
         <activity
             android:name=".SyntheticPaymentDetectionSetupActivity"
             android:excludeFromRecents="true"

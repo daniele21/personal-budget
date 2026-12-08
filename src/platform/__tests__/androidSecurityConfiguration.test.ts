@@ -500,7 +500,10 @@ describe('Android security configuration', () => {
     const controller = readProjectFile(root + 'service/PaymentDetectionNativeController.kt');
     const manifest = readProjectFile('android/app/src/main/AndroidManifest.xml');
     expect(owner).toContain('Application.getProcessName() != productionProcessName(context)');
-    expect(owner).toContain('fun productionProcessName(context: Context): String = context.packageName');
+    expect(owner).toContain('fun productionProcessName(context: Context): String');
+    expect(owner).toContain('R.bool.payment_detector_qualification');
+    expect(owner).toContain('return context.packageName');
+    expect(owner).toContain('ApplicationInfo.FLAG_DEBUGGABLE');
     expect(route).toContain('PaymentDetectorSchedulerOwner.requireDefaultProcess(app)');
     expect(route).toContain('if (ownerProcess == app.packageName)');
     expect(route).toContain('PaymentDetectorMaintenanceIpcClient(app, PaymentDetectorStorageOwner.productionAuthority(app), ownerProcess)');
@@ -565,6 +568,35 @@ describe('Android security configuration', () => {
     expect(route).toContain('PaymentDetectionNativeIpcClient(app, PaymentDetectorStorageOwner.productionAuthority(app), ownerProcess)');
     expect(owner).toContain('fun productionAuthority(context: Context)');
     expect(route).not.toMatch(/catch\s*\(|getOrElse/);
+  });
+
+  it('qualifies the actual detector topology only in an opt-in debug build', () => {
+    const gradle = readProjectFile('android/app/build.gradle');
+    const main = readProjectFile('android/app/src/main/AndroidManifest.xml');
+    const debug = readProjectFile('android/app/src/debug/AndroidManifest.xml');
+    const qualified = readProjectFile('android/app/src/detectorQualification/AndroidManifest.xml');
+    const verifier = readProjectFile('scripts/verify-android-listener-recovery.mjs');
+    expect(gradle).toContain('if (auraReleaseTaskRequested && auraDetectorQualificationEnabled)');
+    expect(gradle).toContain('resValue "bool", "payment_detector_qualification", "false"');
+    expect(gradle).toContain('debug.manifest.srcFile("src/detectorQualification/AndroidManifest.xml")');
+    expect(main).not.toContain('PaymentDetectorCommandProvider');
+    expect(debug).not.toContain('PaymentDetectorCommandProvider');
+    expect(main).not.toContain('DetectorTopologyQualificationActivity');
+    expect(qualified).toMatch(/android:name="\.paymentdetection\.ipc\.PaymentDetectorCommandProvider"[\s\S]*?android:exported="false"\s+android:grantUriPermissions="false"\s+android:process=":payment_detector"/);
+    expect(qualified).toMatch(/android:name="\.paymentdetection\.listener\.AuraNotificationListenerServiceV2"\s+android:process=":payment_detector"/);
+    expect(qualified).toMatch(/android:name="\.paymentdetection\.listener\.AuraNotificationListenerService"\s+android:process=":payment_detector"/);
+    expect(qualified).toMatch(/android:name="\.paymentdetection\.notification\.PaymentCandidateActionReceiver"\s+android:process=":payment_detector"/);
+    expect(qualified).not.toContain('PaymentDetectorIpcProbeProvider');
+    expect(qualified).not.toContain('SyntheticPaymentDetectionSetupActivity');
+    expect(verifier).toContain("if (process.argv.includes('--qualify-actual-topology')) await verifyActualDetectorTopology()");
+    expect(readProjectFile('.github/workflows/internal-testing-preflight.yml')).toContain('npm run android:verify:listener-recovery -- --qualify-actual-topology');
+    expect(verifier).toContain('files/aura_detector_topology_host_opt_in');
+    expect(verifier).toContain('Actual V2 grant revocation stops processing: PASS');
+    expect(verifier).toContain('Actual V2 topology upgrade preserves grant and encrypted candidate: PASS');
+    expect(verifier).toContain('Actual V2 topology rollback preserves grant and encrypted candidate: PASS');
+    expect(verifier).toContain('Actual V2 detector persists after UI process death: PASS');
+    expect(verifier).toContain('Actual V2 detector rebinds and persists after detector process death: PASS');
+    expect(verifier).toContain('if (dedicatedEmulatorVerified) cleanup()');
   });
 
   it('keeps listener recovery verification emulator-only and redacted', () => {

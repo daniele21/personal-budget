@@ -1,4 +1,8 @@
 import { execFileSync } from 'node:child_process';
+import { copyFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const projectDirectory = process.cwd();
@@ -28,6 +32,7 @@ const isolatedComponent = `${auraPackage}/com.staituned.aura.paymentdetection.ip
 const isolatedProcess = `${auraPackage}:payment_detector_ipc_probe`;
 const isolatedReceipt = 'files/aura_isolated_listener_probe.txt';
 let selectedSerial = process.env.ANDROID_SERIAL || null;
+let dedicatedEmulatorVerified = false;
 
 function run(command, args, options = {}) {
   return execFileSync(command, args, {
@@ -76,6 +81,7 @@ function assertDedicatedEmulator() {
   if (sdk !== '36') {
     throw new Error(`Expected API 36, found API ${sdk || 'unknown'}.`);
   }
+  dedicatedEmulatorVerified = true;
 }
 
 function startHarness(mode) {
@@ -311,6 +317,157 @@ function cleanup() {
   tryAdb(['uninstall', sourcePackage]);
 }
 
+const qualifiedProcess = `${auraPackage}:payment_detector`;
+const qualificationComponent =
+  `${auraPackage}/com.staituned.aura.DetectorTopologyQualificationActivity`;
+const qualificationReceipt = 'files/aura_detector_topology_qualification.json';
+
+async function topologyCommand(mode) {
+  const request = randomUUID().replaceAll('-', '');
+  runAdb(['shell', 'am', 'start', '-W', '-n', qualificationComponent,
+    '--es', 'mode', mode, '--es', 'request', request], { quiet: true });
+  for (let attempt = 0; attempt < 120; attempt += 1) {
+    const raw = tryAdb(['shell', 'run-as', auraPackage, 'cat', qualificationReceipt]);
+    let result;
+    try {
+      result = JSON.parse(raw);
+    } catch {
+      // Atomic receipt may not exist yet.
+    }
+    if (result?.request === request) {
+      if (result.ok !== true) {
+        const stages = ['route', 'seed', 'probe', 'checkpoint', 'exercise', 'owner-change', 'cleanup', 'settings', 'candidates', 'maintenance', 'acceptance', 'receipt'];
+        const stage = stages.includes(result.stage) ? result.stage : 'unknown';
+        throw new Error('Topology command failed: ' + mode + ' / ' + stage);
+      }
+      return result;
+    }
+    await delay(500);
+  }
+  throw new Error('Topology command timed out: ' + mode);
+}
+
+async function waitForTopology(predicate, label) {
+  for (let attempt = 0; attempt < 30; attempt += 1) {
+    const result = await topologyCommand('probe');
+    if (predicate(result)) return result;
+    await delay(500);
+  }
+  throw new Error(label + ' did not complete.');
+}
+
+function assertTopology(condition, label) {
+  if (!condition) throw new Error(label);
+}
+
+async function verifyActualDetectorTopology() {
+  // Runs only after the baseline verifier on the dedicated API36 emulator.
+  // Never clear or install on a tester's phone. Preserve the same debug app
+  // ID, signing key, notification grant and data across each APK replacement.
+  assertDedicatedEmulator();
+  const temp = mkdtempSync(join(tmpdir(), 'aura-detector-qualification-'));
+  const baseline = join(temp, 'baseline.apk');
+  const qualified = join(temp, 'qualified.apk');
+  copyFileSync(auraApk, baseline);
+  try {
+    runAdb(['shell', 'pm', 'clear', auraPackage], { quiet: true });
+    runAdb(['shell', 'run-as', auraPackage, 'mkdir', '-p', 'files'], { quiet: true });
+    runAdb(['shell', 'run-as', auraPackage, 'touch', 'files/aura_detector_topology_host_opt_in'], { quiet: true });
+    runAdb(['install', '-r', sourceApk], { quiet: true });
+    runAdb(['shell', 'pm', 'grant', sourcePackage, 'android.permission.POST_NOTIFICATIONS'], { quiet: true });
+    await topologyCommand('seed');
+    runAdb(['shell', 'cmd', 'notification', 'allow_listener', listenerComponent]);
+    await waitForListenerLive('Baseline V2 binding');
+    postSyntheticNotification();
+    await waitForTopology(p => p.pending === 1 && p.connected, 'Baseline synthetic fixture');
+    const checkpoint = await topologyCommand('checkpoint');
+    assertTopology(checkpoint.sameFixture && !checkpoint.qualified, 'Baseline checkpoint invalid');
+
+    run('bash', ['scripts/run-android-gradle.sh', '-PauraDetectorQualification=true', ':app:assembleDebug']);
+    copyFileSync(auraApk, qualified);
+    runAdb(['install', '-r', qualified], { quiet: true });
+    await waitForIsolated(() => !!auraProcessPid(qualifiedProcess) && isListenerLive(), 'Actual V2 binding after topology upgrade');
+    const upgraded = await topologyCommand('probe');
+    assertTopology(upgraded.qualified && upgraded.sameFixture && upgraded.approved &&
+      upgraded.connected && upgraded.legacyConnections === 0, 'Upgrade lost grant, data or V2 ownership');
+    console.log('Actual V2 topology upgrade preserves grant and encrypted candidate: PASS');
+
+    const detectorPid = auraProcessPid(qualifiedProcess);
+    const uiPid = auraProcessPid();
+    assertTopology(detectorPid && uiPid && detectorPid !== uiPid, 'Expected separate actual detector and UI PIDs');
+    killVerifiedProcess(auraPackage, uiPid);
+    await waitForIsolated(() => auraProcessPid() !== uiPid, 'Actual UI process termination');
+    assertTopology(auraProcessPid(qualifiedProcess) === detectorPid && isListenerLive(), 'Actual V2 died with UI');
+    // No Aura Activity is started between death, binding check and post.
+    await delay(1100);
+    postSyntheticNotification();
+    await delay(2000);
+    const afterUiDeath = await waitForTopology(p => p.selectedCallbacks > upgraded.selectedCallbacks &&
+      p.persisted > upgraded.persisted && p.sameFixture, 'Actual V2 persistence after UI death');
+    assertTopology(auraProcessPid(qualifiedProcess) === detectorPid && isListenerLive() && afterUiDeath.connected,
+      'Actual V2 did not survive UI death');
+    console.log('Actual V2 detector persists after UI process death: PASS');
+
+    killVerifiedProcess(qualifiedProcess, detectorPid);
+    await waitForIsolated(() => {
+      const pid = auraProcessPid(qualifiedProcess);
+      return !!pid && pid !== detectorPid && isListenerLive();
+    }, 'Actual V2 detector recreation and system binding');
+    const recreated = auraProcessPid(qualifiedProcess);
+    await delay(1100);
+    postSyntheticNotification();
+    await delay(2000);
+    const afterDetectorDeath = await waitForTopology(p => p.selectedCallbacks > 0 && p.persisted > 0 &&
+      p.sameFixture && p.connected, 'Actual V2 persistence after detector death');
+    assertTopology(auraProcessPid(qualifiedProcess) === recreated && afterDetectorDeath.approved,
+      'Recreated actual detector not stable');
+    console.log('Actual V2 detector rebinds and persists after detector process death: PASS');
+
+    const exercised = await topologyCommand('exercise');
+    assertTopology(exercised.sameFixture, 'Actual IPC acceptance recovery lost fixture');
+    console.log('Actual private IPC maintenance, acceptance recovery and invalidation: PASS');
+
+    const beforeRevocation = await topologyCommand('probe');
+    runAdb(['shell', 'cmd', 'notification', 'disallow_listener', listenerComponent]);
+    await waitForListenerNotLive('Actual V2 revocation');
+    postSyntheticNotification();
+    await delay(1500);
+    const revoked = await topologyCommand('probe');
+    assertTopology(!revoked.approved && !revoked.connected &&
+      revoked.selectedCallbacks === beforeRevocation.selectedCallbacks &&
+      revoked.exact === beforeRevocation.exact && revoked.sameFixture, 'Actual V2 processed after grant revocation');
+    console.log('Actual V2 grant revocation stops processing: PASS');
+    runAdb(['shell', 'cmd', 'notification', 'allow_listener', listenerComponent]);
+    await waitForListenerLive('Actual V2 restored binding');
+
+    runAdb(['install', '-r', baseline], { quiet: true });
+    await waitForListenerLive('Actual V2 binding after rollback');
+    const rolledBack = await topologyCommand('probe');
+    assertTopology(!rolledBack.qualified && rolledBack.sameFixture && rolledBack.approved &&
+      rolledBack.connected, 'Rollback lost grant or encrypted candidate');
+    console.log('Actual V2 topology rollback preserves grant and encrypted candidate: PASS');
+
+    runAdb(['install', '-r', qualified], { quiet: true });
+    await waitForIsolated(() => !!auraProcessPid(qualifiedProcess) && isListenerLive(), 'Reinstall qualified topology');
+    const boundary = await topologyCommand('owner-change');
+    assertTopology(boundary.ownerIsolation, 'Actual IPC owner transition failed');
+    console.log('Actual private IPC owner change and logout isolation: PASS');
+  } finally {
+    // Restore the baseline topology even on a qualification failure, then
+    // clean only the debug emulator fixture. Rebuild normal debug output.
+    try {
+      tryAdb(['shell', 'cmd', 'notification', 'disallow_listener', listenerComponent]);
+      runAdb(['install', '-r', baseline], { quiet: true });
+      await topologyCommand('cleanup');
+    } finally {
+      tryAdb(['shell', 'run-as', auraPackage, 'rm', '-f', 'files/aura_detector_topology_host_opt_in', qualificationReceipt]);
+      tryAdb(['uninstall', sourcePackage]);
+      rmSync(temp, { recursive: true, force: true });
+      run('bash', ['scripts/run-android-gradle.sh', ':app:assembleDebug']);
+    }
+  }
+}
+
 async function main() {
   assertDedicatedEmulator();
   cleanup();
@@ -435,10 +592,11 @@ async function main() {
   } finally {
     cleanup();
   }
+  if (process.argv.includes('--qualify-actual-topology')) await verifyActualDetectorTopology();
 }
 
 main().catch((error) => {
-  cleanup();
+  if (dedicatedEmulatorVerified) cleanup();
   console.error(error instanceof Error ? error.message : error);
   process.exitCode = 1;
 });

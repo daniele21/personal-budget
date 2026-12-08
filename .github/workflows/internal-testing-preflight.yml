@@ -374,4 +374,4 @@ jobs:
       - name: Android instrumentation
         run: npm run android:test:instrumentation
       - name: Listener background recovery
-        run: npm run android:verify:listener-recovery
+        run: npm run android:verify:listener-recovery -- --qualify-actual-topology
