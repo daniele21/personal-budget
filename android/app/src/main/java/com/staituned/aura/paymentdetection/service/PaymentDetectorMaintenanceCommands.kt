@@ -18,10 +18,16 @@ internal enum class CandidateCleanupOutcome {
  * private IPC implementation must preserve these exact outcomes, and leave
  * the WorkManager scheduler in its existing process.
  */
-internal class PaymentDetectorMaintenanceCommands(context: Context) {
+internal interface PaymentDetectorMaintenanceEndpoint {
+    fun recoveryScheduling(): RecoverySchedulingDecision
+    fun recoverListener(): PaymentListenerRecoveryResult
+    fun cleanupCandidates(): CandidateCleanupOutcome
+}
+
+internal class PaymentDetectorMaintenanceCommands(context: Context) : PaymentDetectorMaintenanceEndpoint {
     private val context = context.applicationContext
 
-    fun recoveryScheduling(): RecoverySchedulingDecision {
+    override fun recoveryScheduling(): RecoverySchedulingDecision {
         val enabled = try {
             val privacyStore = PaymentDetectionPrivacyStore(context)
             privacyStore.hasActiveOwner() &&
@@ -33,10 +39,10 @@ internal class PaymentDetectorMaintenanceCommands(context: Context) {
         return recoverySchedulingDecision(enabled)
     }
 
-    fun recoverListener(): PaymentListenerRecoveryResult =
+    override fun recoverListener(): PaymentListenerRecoveryResult =
         PaymentListenerRecoveryCoordinator(context).recoverNow()
 
-    fun cleanupCandidates(): CandidateCleanupOutcome {
+    override fun cleanupCandidates(): CandidateCleanupOutcome {
         val privacyStore = try {
             PaymentDetectionPrivacyStore(context).also {
                 if (!it.hasActiveOwner()) return CandidateCleanupOutcome.COMPLETED

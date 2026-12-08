@@ -30,6 +30,13 @@ class PaymentDetectorIpcProbeProvider : ContentProvider() {
         if (Binder.getCallingUid() != Process.myUid()) {
             throw SecurityException("Private detector IPC.")
         }
+        if (PaymentDetectorMaintenanceProtocol.recognizes(method)) {
+            return synchronized(PaymentDetectorIsolatedProbeState.lock) {
+                PaymentDetectorMaintenanceProtocol.respond(method, arg, extras) {
+                    SyntheticMaintenanceProbeCommands(checkNotNull(context).applicationContext)
+                }
+            }
+        }
         // Fixed synthetic response fixtures, no storage or real payment data.
         if (method == "candidateResponseProbe" || method == "recoveryResponseProbe") {
             return PaymentDetectorResponseProbe.respond(method, arg, extras, ::reply)
