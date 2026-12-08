@@ -5,7 +5,7 @@
  * Provides signInWithGoogle and signOut actions.
  * Returns loading state for the initial auth check.
  */
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   GoogleAuthProvider,
   signInWithCredential,
@@ -31,6 +31,7 @@ import { getPlatformCapabilities } from '../platform/platformCapabilities';
 import { NativeGoogleAuth } from '../platform/nativeGoogleAuth';
 import {
   purgeNativePaymentData,
+  purgeConfirmedNativePaymentOwner,
   registerNativePaymentOwner,
 } from '../platform/nativeDataLifecycle';
 import type { User } from '../types';
@@ -50,66 +51,83 @@ export function useFirebaseAuth(): AuthRuntimeState {
   const [error, setError] = useState<string | null>(null);
   const [adminFlag, setAdminFlag] = useState(false);
 
-  // Listen to auth state changes (persists across page reloads)
+  // A Firebase callback is not a serialized transaction. Fence UI results and
+  // destructive follow-up actions by the latest observed auth lifetime.
+  const authGeneration = useRef(0);
+
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
-      if (fbUser) {
-        const email = fbUser.email || '';
+    const unsubscribe = onAuthStateChanged(auth, (fbUser) => {
+      const uid = fbUser?.uid;
+      if (auth.currentUser?.uid !== uid) return;
+      const generation = ++authGeneration.current;
+      const isCurrent = () =>
+        authGeneration.current === generation && auth.currentUser?.uid === uid;
+
+      setUser(null);
+      setAdminFlag(false);
+      // Do not unmount the account-deletion completion screen on a null event.
+      setLoading(Boolean(fbUser));
+
+      const rejectAccount = async (message: string) => {
+        if (!isCurrent()) return;
+        setError(message);
         try {
-          const allowed = await isEmailAllowed(email);
-          if (!allowed) {
-            await firebaseSignOut(auth);
-            setUser(null);
-            setAdminFlag(false);
-            setError(
-              `Your account does not have access. Contact ${PRIMARY_ADMIN_EMAIL} to request it.`,
-            );
-            setLoading(false);
+          await firebaseSignOut(auth);
+        } catch {
+          // The authenticated UI stays closed even if Firebase sign-out fails.
+        }
+      };
+
+      void (async () => {
+        try {
+          if (!fbUser) {
+            // Explicit logout/deletion already cleared the confirmed owner.
+            // A spontaneous null event must also retire a confirmed owner.
+            await purgeConfirmedNativePaymentOwner();
             return;
           }
+
+          const email = fbUser.email || '';
+          let allowed: boolean;
+          try {
+            allowed = await isEmailAllowed(email);
+          } catch {
+            if (!isCurrent()) return;
+            if (!isAdmin(email)) {
+              await rejectAccount('Unable to verify access. Please try again later.');
+              return;
+            }
+            allowed = true;
+          }
+          if (!isCurrent()) return;
+          if (!allowed) {
+            await rejectAccount(
+              `Your account does not have access. Contact ${PRIMARY_ADMIN_EMAIL} to request it.`,
+            );
+            return;
+          }
+
           try {
             await registerNativePaymentOwner(fbUser.uid);
           } catch {
-            await firebaseSignOut(auth);
-            setUser(null);
-            setAdminFlag(false);
-            setError('Unable to prepare secure Android storage.');
-            setLoading(false);
+            await rejectAccount('Unable to prepare secure Android storage.');
             return;
           }
+          if (!isCurrent()) return;
           setUser(mapFirebaseUser(fbUser));
           setAdminFlag(isAdmin(email));
+          setError(null);
         } catch {
-          // If Firestore is unreachable, allow admin through, use cache for others
-          if (isAdmin(email)) {
-            try {
-              await registerNativePaymentOwner(fbUser.uid);
-            } catch {
-              await firebaseSignOut(auth);
-              setUser(null);
-              setAdminFlag(false);
-              setError('Unable to prepare secure Android storage.');
-              setLoading(false);
-              return;
-            }
-            setUser(mapFirebaseUser(fbUser));
-            setAdminFlag(true);
-          } else {
-            // isEmailAllowed already falls back to cache internally,
-            // so if we get here it means even the cache check failed
-            await firebaseSignOut(auth);
-            setUser(null);
-            setAdminFlag(false);
-            setError('Unable to verify access. Please try again later.');
-          }
+          if (isCurrent()) setError('Unable to clear secure Android storage.');
+        } finally {
+          if (isCurrent()) setLoading(false);
         }
-      } else {
-        setUser(null);
-        setAdminFlag(false);
-      }
-      setLoading(false);
+      })();
     });
-    return unsubscribe;
+    return () => {
+      ++authGeneration.current;
+      unsubscribe();
+    };
   }, []);
 
   const signInWithGoogle = useCallback(async () => {
@@ -151,16 +169,27 @@ export function useFirebaseAuth(): AuthRuntimeState {
   }, []);
 
   const signOut = useCallback(async () => {
+    const uid = auth.currentUser?.uid;
+    if (!uid) return;
+    const generation = ++authGeneration.current;
+    const isCurrent = () =>
+      authGeneration.current === generation && auth.currentUser?.uid === uid;
     setError(null);
+    setLoading(true);
     try {
       await purgeNativePaymentData('logout');
+      // A newer Firebase account must not be signed out by this old request.
+      if (!isCurrent()) return;
       await firebaseSignOut(auth);
-      if (getPlatformCapabilities().platform === 'android') {
+      if (!auth.currentUser && getPlatformCapabilities().platform === 'android') {
         await NativeGoogleAuth.signOut().catch(() => undefined);
       }
-      setUser(null);
-      setAdminFlag(false);
+      if (!auth.currentUser && authGeneration.current === generation) {
+        setUser(null);
+        setAdminFlag(false);
+      }
     } catch (err: unknown) {
+      if (!isCurrent()) return;
       const message = err instanceof Error ? err.message : 'Sign-out failed';
       setError(message);
       console.error(
@@ -169,6 +198,14 @@ export function useFirebaseAuth(): AuthRuntimeState {
             createGoogleAuthDiagnostic('sign_out', err),
           ),
       );
+    } finally {
+      if (authGeneration.current === generation) {
+        if (auth.currentUser?.uid !== uid) {
+          setUser(null);
+          setAdminFlag(false);
+        }
+        setLoading(false);
+      }
     }
   }, []);
 
@@ -193,11 +230,13 @@ export function useFirebaseAuth(): AuthRuntimeState {
     const currentUser = auth.currentUser;
     if (!currentUser) throw new Error('No authenticated account is available.');
     await deleteUser(currentUser);
-    if (getPlatformCapabilities().platform === 'android') {
+    if (!auth.currentUser && getPlatformCapabilities().platform === 'android') {
       await NativeGoogleAuth.signOut().catch(() => undefined);
     }
-    setUser(null);
-    setAdminFlag(false);
+    if (!auth.currentUser) {
+      setUser(null);
+      setAdminFlag(false);
+    }
   }, []);
 
   return {

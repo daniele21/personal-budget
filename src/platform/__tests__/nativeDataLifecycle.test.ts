@@ -20,6 +20,7 @@ vi.mock('@capacitor/core', () => ({
 
 import {
   purgeNativePaymentData,
+  purgeConfirmedNativePaymentOwner,
   registerNativePaymentOwner,
 } from '../nativeDataLifecycle';
 
@@ -74,5 +75,56 @@ describe('native data lifecycle coordination', () => {
     await expect(purgeNativePaymentData('logout')).rejects.toThrow(
       'native purge failed',
     );
+  });
+
+  it('orders a late registration before logout and the next owner', async () => {
+    mocks.isNativePlatform.mockReturnValue(true);
+    mocks.isPluginAvailable.mockReturnValue(true);
+    let resolve!: () => void;
+    mocks.registerOwner.mockImplementationOnce(() => new Promise<void>((done) => { resolve = done; }));
+    mocks.registerOwner.mockResolvedValue(undefined);
+    mocks.purge.mockResolvedValue(undefined);
+
+    const first = registerNativePaymentOwner('owner-a');
+    const logout = purgeNativePaymentData('logout');
+    const next = registerNativePaymentOwner('owner-b');
+    await Promise.resolve();
+    expect(mocks.registerOwner).toHaveBeenCalledTimes(1);
+    expect(mocks.purge).not.toHaveBeenCalled();
+    resolve();
+    await Promise.all([first, logout, next]);
+    expect(mocks.registerOwner.mock.invocationCallOrder[0]).toBeLessThan(mocks.purge.mock.invocationCallOrder[0]);
+    expect(mocks.purge.mock.invocationCallOrder[0]).toBeLessThan(mocks.registerOwner.mock.invocationCallOrder[1]);
+    await purgeConfirmedNativePaymentOwner();
+  });
+
+  it('retires a late confirmed owner on a null auth event without duplicate purge', async () => {
+    mocks.isNativePlatform.mockReturnValue(true);
+    mocks.isPluginAvailable.mockReturnValue(true);
+    mocks.registerOwner.mockResolvedValue(undefined);
+    mocks.purge.mockResolvedValue(undefined);
+    await Promise.all([
+      registerNativePaymentOwner('owner-a'),
+      purgeConfirmedNativePaymentOwner(),
+      purgeConfirmedNativePaymentOwner(),
+    ]);
+    expect(mocks.purge).toHaveBeenCalledTimes(1);
+    expect(mocks.purge).toHaveBeenCalledWith({ reason: 'logout' });
+  });
+
+  it('does not automatically replay uncertain lifecycle mutations', async () => {
+    mocks.isNativePlatform.mockReturnValue(true);
+    mocks.isPluginAvailable.mockReturnValue(true);
+    mocks.registerOwner.mockRejectedValueOnce(new Error('registration reply lost'));
+    await expect(registerNativePaymentOwner('owner-a')).rejects.toThrow('registration reply lost');
+    await purgeConfirmedNativePaymentOwner();
+    expect(mocks.purge).not.toHaveBeenCalled();
+
+    mocks.registerOwner.mockResolvedValue(undefined);
+    await registerNativePaymentOwner('owner-b');
+    mocks.purge.mockRejectedValueOnce(new Error('purge reply lost'));
+    await expect(purgeNativePaymentData('logout')).rejects.toThrow('purge reply lost');
+    await purgeConfirmedNativePaymentOwner();
+    expect(mocks.purge).toHaveBeenCalledTimes(1);
   });
 });

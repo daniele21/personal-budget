@@ -16,31 +16,56 @@ interface NativePaymentDetectionLifecyclePlugin {
 const NativePaymentDetectionLifecycle =
   registerPlugin<NativePaymentDetectionLifecyclePlugin>('PaymentDetection');
 
-/**
- * Coordinates account and deletion boundaries with the future native candidate
- * repository. It is intentionally a no-op until the PaymentDetection plugin is
- * installed, so M1-M2 remain usable without advertising the feature.
- */
-export async function purgeNativePaymentData(
-  reason: NativeDataPurgeReason,
-): Promise<void> {
-  if (
-    !Capacitor.isNativePlatform() ||
-    !Capacitor.isPluginAvailable('PaymentDetection')
-  ) {
-    return;
-  }
+// All lifecycle mutations in this WebView share one ordered lane, including
+// the independent reset and account-deletion consumers. A rejected promise
+// releases admission but does not prove that the native mutation did not run.
+let lifecycleTail: Promise<void> = Promise.resolve();
+let confirmedOwner = false;
+
+function enqueue(operation: () => Promise<void>): Promise<void> {
+  const result = lifecycleTail.then(operation);
+  lifecycleTail = result.catch(() => undefined);
+  return result;
+}
+
+function isAvailable(): boolean {
+  return Capacitor.isNativePlatform() &&
+    Capacitor.isPluginAvailable('PaymentDetection');
+}
+
+async function purge(reason: NativeDataPurgeReason): Promise<void> {
+  // A failed/lost reply is uncertain, not a confirmed owner or successful purge.
+  confirmedOwner = false;
   await NativePaymentDetectionLifecycle.purgeForLogoutOrReset({ reason });
 }
 
-export async function registerNativePaymentOwner(
+export function purgeNativePaymentData(
+  reason: NativeDataPurgeReason,
+): Promise<void> {
+  return enqueue(async () => {
+    if (isAvailable()) await purge(reason);
+  });
+}
+
+export function registerNativePaymentOwner(
   firebaseUid: string,
 ): Promise<void> {
-  if (
-    !Capacitor.isNativePlatform() ||
-    !Capacitor.isPluginAvailable('PaymentDetection')
-  ) {
-    return;
-  }
-  await NativePaymentDetectionLifecycle.registerOwner({ firebaseUid });
+  return enqueue(async () => {
+    if (!isAvailable()) return;
+    confirmedOwner = false;
+    await NativePaymentDetectionLifecycle.registerOwner({ firebaseUid });
+    confirmedOwner = true;
+  });
+}
+
+/**
+ * Retire only a registration acknowledged in this WebView lifetime. In
+ * particular, do not replay a failed or uncertain lifecycle mutation and do
+ * not duplicate an explicit logout/account-deletion purge. Cold startup
+ * without an acknowledged owner is not a reconciliation protocol.
+ */
+export function purgeConfirmedNativePaymentOwner(): Promise<void> {
+  return enqueue(async () => {
+    if (isAvailable() && confirmedOwner) await purge('logout');
+  });
 }
