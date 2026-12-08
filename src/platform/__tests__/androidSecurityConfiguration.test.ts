@@ -456,6 +456,21 @@ describe('Android security configuration', () => {
     expect(pipe).toContain('Os.poll');
   });
 
+  it('keeps the complete native IPC client typed and private', () => {
+    const root = 'android/app/src/main/java/com/staituned/aura/paymentdetection/ipc/';
+    const protocol = readProjectFile(root + 'PaymentDetectorNativeProtocol.kt');
+    const client = readProjectFile(root + 'PaymentDetectionNativeIpcClient.kt');
+    const values = readProjectFile(root + 'PaymentDetectorSmallValues.kt');
+    expect(protocol).toContain('Binder.getCallingUid() != Process.myUid()');
+    expect(protocol).toContain('exact("version", *command.keys)');
+    expect(protocol.indexOf('prepare(command, args)')).toBeLessThan(protocol.indexOf('operation(endpoint())'));
+    expect(client).toContain('PaymentDetectorBulkEndpoint by PaymentDetectorBulkIpcClient');
+    expect(client).toContain('PrivateDetectorConnection');
+    expect(client).not.toMatch(/PaymentCandidateRepository|PaymentDetectionPrivacyStore|PaymentDetectionSettingsStore/);
+    expect(values).not.toMatch(/Serializable|Parcelable|PaymentCandidateEntity|technicalFingerprint|semanticFingerprint/);
+    expect(readProjectFile('android/app/src/main/AndroidManifest.xml')).not.toContain('SyntheticNativeEndpoint');
+  });
+
   it('keeps listener recovery verification emulator-only and redacted', () => {
     const packageManifest = JSON.parse(readProjectFile('package.json')) as {
       scripts: Record<string, string>;

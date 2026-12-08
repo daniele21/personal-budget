@@ -5,22 +5,16 @@ import com.getcapacitor.JSObject
 import com.staituned.aura.paymentdetection.data.AcceptanceRecoveryResult
 import com.staituned.aura.paymentdetection.data.AcceptanceReservation
 import com.staituned.aura.paymentdetection.data.PaymentCandidateRecord
+import com.staituned.aura.paymentdetection.data.PaymentDetectorCommandArguments
 import com.staituned.aura.paymentdetection.data.PaymentRecoveryTransactionIds
 import com.staituned.aura.paymentdetection.data.SupportedPaymentAppCatalog
 
 internal object PaymentDetectionBridgeValidator {
-    private val candidateIdPattern = Regex("^[A-Za-z0-9_-]{24}$")
-    private val acceptanceTokenPattern = Regex("^[A-Za-z0-9_-]{43}$")
-
     fun requireCandidateId(value: String?): String =
-        requireNotNull(value).also {
-            require(candidateIdPattern.matches(it))
-        }
+        PaymentDetectorCommandArguments.candidateId(value)
 
     fun requireAcceptanceToken(value: String?): String =
-        requireNotNull(value).also {
-            require(acceptanceTokenPattern.matches(it))
-        }
+        PaymentDetectorCommandArguments.acceptanceToken(value)
 
     fun requireTransactionIds(value: JSArray?): Set<String> {
         requireNotNull(value)
