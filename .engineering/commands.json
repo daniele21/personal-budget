@@ -145,7 +145,20 @@
     "report_result_to_pr": false,
     "weaker_profile_override_supported": false,
     "automatic_evidence_reuse_implemented": false,
-    "automatic_missing_gate_dispatch_implemented": false
+    "automatic_missing_gate_dispatch_implemented": false,
+    "mac_supplemental": {
+      "status_context": "local-ci/mac",
+      "purpose": "aura-host-preflight",
+      "default_profile": "complementary",
+      "required_hosted_gate_substitution": false,
+      "complementary_gates": [
+        "mac_webkit_e2e",
+        "mac_arm64_test_apk"
+      ],
+      "full_host_diagnostic_supported_by_source_script": true,
+      "central_profile_override_supported": false,
+      "report_profile_and_exact_source": true
+    }
   },
   "validation_economics": {
     "status": "recommended",

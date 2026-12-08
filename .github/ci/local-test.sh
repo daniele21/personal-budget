@@ -3,6 +3,16 @@
 set -euo pipefail
 umask 077
 
+# The central request remains exact-SHA and owner-authorized. This status is
+# supplemental; hosted selection remains authoritative for all product gates.
+# An explicitly requested full host repeat is a stronger diagnostic mode.
+profile="${AURA_MAC_PROFILE:-complementary}"
+case "$profile" in
+  complementary|full) ;;
+  *) echo "::error::Unsupported Aura Mac profile" >&2; exit 2 ;;
+esac
+echo "AURA_MAC_PROFILE $profile"
+
 [[ "$(uname -s)" == Darwin && "$(uname -m)" == arm64 ]] || {
   echo "::error::Aura Mac CI requires macOS ARM64"; exit 2;
 }
@@ -94,21 +104,34 @@ for (const variant of ['debug', 'release']) {
 NODE
 
 npm ci --no-audit --no-fund
-npm run test:regression
-echo 'AURA_MAC_GATE web_regression PASS'
+if [[ "$profile" == full ]]; then
+  npm run test:regression
+  echo 'AURA_MAC_GATE web_regression PASS'
+else
+  echo 'AURA_MAC_GATE web_regression NOT_RUN_HOSTED_OWNER'
+fi
 
 # Playwright owns its own Vite child process. Never kill another project or
 # reuse a server already on the fixed repository E2E port.
 if lsof -nP -iTCP:4173 -sTCP:LISTEN >/dev/null 2>&1; then
   echo "::error::Aura E2E port 4173 is occupied; refusing to reuse or kill it"; exit 2;
 fi
-npx --no-install playwright install chromium webkit
-npm run test:e2e
-echo 'AURA_MAC_GATE browser_e2e PASS'
+if [[ "$profile" == full ]]; then
+  npx --no-install playwright install chromium webkit
+  npm run test:e2e
+  echo 'AURA_MAC_GATE browser_e2e PASS'
+else
+  npx --no-install playwright install webkit
+  npm run test:e2e -- --project=webkit --project=mobile-webkit
+  echo 'AURA_MAC_GATE mac_webkit_e2e PASS'
+  echo 'AURA_MAC_GATE browser_e2e NOT_RUN_HOSTED_OWNER'
+fi
 
 sdk="$(bash .github/ci/bootstrap-android-sdk.sh)"
 [[ -d "$sdk/platforms/android-36" && -d "$sdk/build-tools/36.0.0" ]] || exit 2
 export ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk"
+# The debug build also needs the synthetic upload-signing variables to
+# configure the release variant. Never use a real key, even in complementary mode.
 # Only ephemeral signing material; never a Play-uploadable build.
 export AURA_ANDROID_UPLOAD_STORE_FILE="$scratch/aura-ci.jks"
 export AURA_ANDROID_UPLOAD_STORE_PASSWORD=ci-release-password
@@ -119,20 +142,31 @@ export AURA_ANDROID_UPLOAD_KEY_PASSWORD=ci-release-password
   -alias "$AURA_ANDROID_UPLOAD_KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 2 \
   -dname 'CN=Aura CI, OU=CI, O=Staituned, L=CI, ST=CI, C=IT'
 npm run android:sync:debug
-npm run android:test
-npm run android:lint
+if [[ "$profile" == full ]]; then
+  npm run android:test
+  npm run android:lint
+fi
 bash scripts/run-android-gradle.sh :app:assembleDebugAndroidTest
-echo 'AURA_MAC_GATE android_jvm_lint_test_apk PASS'
+if [[ "$profile" == full ]]; then
+  echo 'AURA_MAC_GATE android_jvm_lint_test_apk PASS'
+else
+  echo 'AURA_MAC_GATE mac_arm64_test_apk PASS'
+  echo 'AURA_MAC_GATE android_jvm_lint_test_apk NOT_RUN_HOSTED_OWNER'
+fi
 
-npm run android:sync
-npm run android:verify:release-readiness
-bash scripts/run-android-gradle.sh :app:bundleRelease
-aab=android/app/build/outputs/bundle/release/app-release.aab
-mapping=android/app/build/outputs/mapping/release/mapping.txt
-[[ -s "$aab" && -s "$mapping" ]]
-verify_output="$("$JAVA_HOME/bin/jarsigner" -verify "$aab" 2>&1)"
-grep -q 'jar verified' <<< "$verify_output"
-shasum -a 256 "$aab" "$mapping"
-echo 'AURA_MAC_GATE android_release_r8 PASS'
+if [[ "$profile" == full ]]; then
+  npm run android:sync
+  npm run android:verify:release-readiness
+  bash scripts/run-android-gradle.sh :app:bundleRelease
+  aab=android/app/build/outputs/bundle/release/app-release.aab
+  mapping=android/app/build/outputs/mapping/release/mapping.txt
+  [[ -s "$aab" && -s "$mapping" ]]
+  verify_output="$("$JAVA_HOME/bin/jarsigner" -verify "$aab" 2>&1)"
+  grep -q 'jar verified' <<< "$verify_output"
+  shasum -a 256 "$aab" "$mapping"
+  echo 'AURA_MAC_GATE android_release_r8 PASS'
+else
+  echo 'AURA_MAC_GATE android_release_r8 NOT_RUN_HOSTED_OWNER'
+fi
 echo 'AURA_MAC_GATE api36_emulator_instrumentation NOT_RUN'
-echo "AURA_MAC_RESULT scoped_host_gates_passed source=$SOURCE_SHA; NOT full STRONG preflight or release qualification"
+echo "AURA_MAC_RESULT profile=$profile source=$SOURCE_SHA; selected Mac gates passed; NOT hosted preflight or release qualification"
