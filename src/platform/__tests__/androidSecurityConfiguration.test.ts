@@ -253,6 +253,17 @@ describe('Android security configuration', () => {
     expect(cleanupWorker).not.toMatch(/PaymentCandidateRepository|PaymentDetectionPrivacyStore/);
     expect(recoveryWorker).toContain('PaymentDetectorMaintenanceCommands(applicationContext).recoverListener()');
     expect(recoveryWorker).toContain('PaymentDetectorMaintenanceCommands(appContext).recoveryScheduling()');
+    expect(recoveryWorker).toContain('reconciler.request(');
+    expect(recoveryWorker).toContain('reconciler.invalidateAndRun { cancelCurrent(context) }');
+    expect(recoveryWorker).toContain('PaymentDetectorSchedulerOwner.requireDefaultProcess(appContext)');
+    expect(cleanupWorker).toContain('PaymentDetectorSchedulerOwner.requireDefaultProcess(context)');
+    const schedulingReconciler = readProjectFile(
+      'android/app/src/main/java/com/staituned/aura/paymentdetection/service/RecoveryScheduleReconciler.kt',
+    );
+    expect(schedulingReconciler).toContain('request.generation == generation');
+    expect(schedulingReconciler).toContain('pending = Request(++generation, read, apply)');
+    expect(schedulingReconciler).toContain('pending = null');
+    expect(schedulingReconciler).toContain('RecoverySchedulingDecision.PRESERVE_EXISTING');
     expect(cleanupWorker).toContain('PaymentDetectorMaintenanceCommands(applicationContext).cleanupCandidates()');
     expect(cleanupWorker).toContain('CandidateCleanupOutcome.UNAVAILABLE -> Result.retry()');
     expect(maintenanceCommands).toContain('PaymentListenerRecoveryCoordinator(context).recoverNow()');
