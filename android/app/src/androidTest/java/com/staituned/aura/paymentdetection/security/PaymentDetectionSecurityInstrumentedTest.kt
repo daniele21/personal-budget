@@ -141,6 +141,44 @@ class PaymentDetectionSecurityInstrumentedTest {
     }
 
     @Test
+    fun ownerSessionSurvivesColdStoreButNotPurgeOrAccountChange() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val namespace = "payment_detection_owner_session_test"
+        val store = PaymentDetectionPrivacyStore(context = context, namespace = namespace)
+        store.purge(NativePurgeReason.LOCAL_RESET)
+        try {
+            store.registerOwner("firebase-user-a")
+            val first = checkNotNull(store.activeOwnerSession())
+            assertEquals(24, first.length)
+            val cold = PaymentDetectionPrivacyStore(context = context, namespace = namespace)
+            assertEquals(first, cold.activeOwnerSession())
+            assertFalse(cold.registerOwner("firebase-user-a"))
+            assertEquals(first, cold.activeOwnerSession())
+            val prefs = context.getSharedPreferences("aura_${namespace}_private", android.content.Context.MODE_PRIVATE)
+            // Backfill an upgraded installation without discarding its settings.
+            val selected = setOf(SupportedPaymentAppCatalog.packageNames().first())
+            val settings = PaymentDetectionSettingsStore(context, cold, namespace)
+            settings.updateSettings(true, selected)
+            assertTrue(prefs.edit().remove("active_owner_session_v1").commit())
+            assertEquals(null, cold.activeOwnerSession())
+            assertFalse(cold.registerOwner("firebase-user-a"))
+            val upgraded = checkNotNull(cold.activeOwnerSession())
+            assertNotEquals(first, upgraded)
+            assertTrue(settings.getSettings().requestedEnabled)
+            assertEquals(selected, settings.getSettings().selectedPackages)
+            cold.registerOwner("firebase-user-b")
+            assertNotEquals(upgraded, cold.activeOwnerSession())
+            cold.purge(NativePurgeReason.LOGOUT)
+            assertEquals(null, cold.activeOwnerSession())
+            cold.registerOwner("firebase-user-a")
+            assertNotEquals(first, cold.activeOwnerSession())
+            assertNotEquals(upgraded, cold.activeOwnerSession())
+        } finally {
+            store.purge(NativePurgeReason.LOCAL_RESET)
+        }
+    }
+
+    @Test
     fun interruptedPurgeBlocksColdDetectorBeforeUiRecovery() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val namespace = "payment_detection_interrupted_purge_test"

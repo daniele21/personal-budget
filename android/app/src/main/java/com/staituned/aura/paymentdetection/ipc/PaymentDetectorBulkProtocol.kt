@@ -7,6 +7,7 @@ import android.os.Process
 import android.os.SharedMemory
 import android.os.SystemClock
 import com.staituned.aura.paymentdetection.data.CandidatePayloadUnavailableException
+import com.staituned.aura.paymentdetection.data.PaymentDetectorCommandArguments
 import com.staituned.aura.paymentdetection.service.PaymentDetectorBulkEndpoint
 import java.io.BufferedOutputStream
 import java.io.DataOutputStream
@@ -22,7 +23,7 @@ import java.util.concurrent.TimeUnit
  * resize a response. Repository snapshot/transaction returns before pipe I/O.
  */
 internal object PaymentDetectorBulkProtocol {
-    const val VERSION = 1
+    const val VERSION = 2
     const val LIST = "bulkListCandidates"
     const val RECOVER = "bulkRecoverAcceptance"
     const val PIPE_DEADLINE_MS = 25_000L
@@ -39,6 +40,7 @@ internal object PaymentDetectorBulkProtocol {
         method: String,
         arg: String?,
         extras: Bundle?,
+        ownerBoundary: PaymentDetectorOwnerCommandBoundary,
         endpoint: () -> PaymentDetectorBulkEndpoint,
     ): Bundle {
         if (Binder.getCallingUid() != Process.myUid()) throw SecurityException("Private detector IPC.")
@@ -50,12 +52,13 @@ internal object PaymentDetectorBulkProtocol {
         try {
             pipe = extras?.getParcelable("response", ParcelFileDescriptor::class.java)
             payload = extras?.getParcelable("payload", SharedMemory::class.java)
-            val keys = if (method == RECOVER) setOf("version", "response", "payload")
-                else setOf("version", "response")
+            val keys = if (method == RECOVER) setOf("version", "session", "response", "payload")
+                else setOf("version", "session", "response")
             if (!recognizes(method) || arg != null || extras == null ||
                 extras.keySet() != keys || extras.getInt("version", -1) != VERSION ||
                 pipe == null || (method == RECOVER && payload == null)
             ) return reply("INVALID_REQUEST")
+            val session = PaymentDetectorCommandArguments.ownerSession(extras.getString("session"))
             val destination = pipe
             val output = DeadlineDetectorPipe(destination.fileDescriptor, deadline, writing = true)
             val ids = payload?.let(PaymentRecoveryIpcPayload::decode) ?: emptySet()
@@ -64,15 +67,18 @@ internal object PaymentDetectorBulkProtocol {
 
             val identity = Binder.clearCallingIdentity()
             val write: (DataOutputStream) -> Unit = try {
-                val owner = endpoint()
-                if (method == LIST) {
-                    val records = owner.listCandidates()
-                    val emit: (DataOutputStream) -> Unit = { PaymentDetectorBulkFrames.writeCandidates(it, records) }
-                    emit
-                } else {
-                    val result = owner.recoverAcceptance(ids)
-                    val emit: (DataOutputStream) -> Unit = { PaymentDetectorBulkFrames.writeRecovery(it, result) }
-                    emit
+                ownerBoundary.run {
+                    ownerBoundary.requireCurrent(session)
+                    val owner = endpoint()
+                    if (method == LIST) {
+                        val records = owner.listCandidates()
+                        val emit: (DataOutputStream) -> Unit = { PaymentDetectorBulkFrames.writeCandidates(it, records) }
+                        emit
+                    } else {
+                        val result = owner.recoverAcceptance(ids)
+                        val emit: (DataOutputStream) -> Unit = { PaymentDetectorBulkFrames.writeRecovery(it, result) }
+                        emit
+                    }
                 }
             } finally {
                 Binder.restoreCallingIdentity(identity)
@@ -98,6 +104,8 @@ internal object PaymentDetectorBulkProtocol {
             }
             transferred = true
             return reply("OK")
+        } catch (_: DetectorOwnerSessionChangedException) {
+            return reply("OWNER_SESSION_STALE")
         } catch (_: CandidatePayloadUnavailableException) {
             return reply("STORAGE_UNAVAILABLE")
         } catch (_: IllegalArgumentException) {

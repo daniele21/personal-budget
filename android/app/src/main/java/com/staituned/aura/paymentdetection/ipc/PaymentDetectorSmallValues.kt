@@ -20,6 +20,7 @@ import com.staituned.aura.paymentdetection.service.PaymentDetectionAccessSnapsho
 internal object PaymentDetectorSmallValues {
     fun Bundle.exact(vararg keys: String): Bundle = apply { require(keySet() == keys.toSet()) }
     fun Bundle.string(key: String): String = get(key) as? String ?: throw IllegalArgumentException()
+    fun Bundle.nullableString(key: String): String? = get(key)?.let { require(it is String); it }
     fun Bundle.bool(key: String): Boolean = get(key) as? Boolean ?: throw IllegalArgumentException()
     fun Bundle.nullableBool(key: String): Boolean? = get(key)?.let { require(it is Boolean); it }
     fun Bundle.integer(key: String): Int = get(key) as? Int ?: throw IllegalArgumentException()

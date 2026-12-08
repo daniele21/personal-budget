@@ -38,15 +38,15 @@ class PaymentDetectorIpcProbeProvider : ContentProvider() {
             }
         }
         if (PaymentDetectorNativeProtocol.recognizes(method)) {
-            return synchronized(PaymentDetectorIsolatedProbeState.lock) {
-                PaymentDetectorNativeProtocol.respond(method, arg, extras) {
-                    SyntheticNativeEndpoint(checkNotNull(context).applicationContext)
-                }
+            val app = checkNotNull(context).applicationContext
+            return PaymentDetectorNativeProtocol.respond(method, arg, extras, ownerBoundary(app)) {
+                SyntheticNativeEndpoint(app)
             }
         }
         if (PaymentDetectorBulkProtocol.recognizes(method)) {
-            return PaymentDetectorBulkProtocol.respond(method, arg, extras) {
-                SyntheticAcceptanceRecoveryCommands(checkNotNull(context).applicationContext)
+            val app = checkNotNull(context).applicationContext
+            return PaymentDetectorBulkProtocol.respond(method, arg, extras, ownerBoundary(app)) {
+                SyntheticAcceptanceRecoveryCommands(app)
             }
         }
         // Fixed synthetic response fixtures, no storage or real payment data.
@@ -86,6 +86,12 @@ class PaymentDetectorIpcProbeProvider : ContentProvider() {
         } finally {
             Binder.restoreCallingIdentity(identity)
         }
+    }
+
+    private fun ownerBoundary(app: android.content.Context) = PaymentDetectorOwnerCommandBoundary(
+        PaymentDetectorIsolatedProbeState.lock,
+    ) {
+        PaymentDetectionPrivacyStore(app, namespace = NAMESPACE).activeOwnerSession()
     }
 
     private fun validateRecoveryIds(arg: String?, extras: Bundle?): Bundle {

@@ -30,6 +30,14 @@ class PaymentDetectorNativeIpcInstrumentedTest {
             checkNotNull(it.call(method, null, args))
         }
 
+    private fun registerSession(uid: String = "detector-ipc-probe-owner"): String {
+        val reply = request("nativeRegisterOwner", PaymentDetectorNativeProtocol.request(Bundle().apply {
+            putString("uid", uid)
+        }))
+        assertEquals("OK", reply.getString("status"))
+        return checkNotNull(reply.getBundle("value")?.getString("session"))
+    }
+
     @Test
     fun fullTypedEndpointPreservesSyntheticOwnerSettingsAndAcceptance() {
         try {
@@ -53,6 +61,8 @@ class PaymentDetectorNativeIpcInstrumentedTest {
             assertTrue(native.processEvidence().currentProcessAge.isNotBlank())
 
             assertEquals("OK", request("prepareAcceptanceRecovery").getString("status"))
+            // The fixture purges the namespace and creates a new owner lifetime.
+            native.registerOwner("detector-ipc-probe-owner")
             val returned = native.recoverAcceptance(emptySet()).returnedToPendingCandidateIds
             assertEquals(2, returned.size)
             val first = returned.first()
@@ -75,19 +85,58 @@ class PaymentDetectorNativeIpcInstrumentedTest {
     }
 
     @Test
+    fun staleOwnerCannotMutateReadOrPurgeAfterAccountTransition() {
+        val old = PaymentDetectionNativeIpcClient(context, authority, process)
+        val oldBulk = PaymentDetectionNativeIpcClient(context, authority, process)
+        val current = PaymentDetectionNativeIpcClient(context, authority, process)
+        try {
+            old.registerOwner("detector-ipc-probe-owner")
+            oldBulk.registerOwner("detector-ipc-probe-owner")
+            val first = registerSession()
+            assertEquals(first, registerSession())
+            old.updateSettings(true, setOf("com.staituned.aura.syntheticnotifications"))
+            current.registerOwner("detector-ipc-probe-other-owner")
+            assertFalse(current.getSettings().requestedEnabled)
+            assertThrows(DetectorNativeUnavailableException::class.java) {
+                old.updateSettings(true, setOf("com.staituned.aura.syntheticnotifications"))
+            }
+            assertThrows(DetectorBulkUnavailableException::class.java) { oldBulk.recoverAcceptance(emptySet()) }
+            assertThrows(DetectorNativeUnavailableException::class.java) { old.getSettings() }
+            assertThrows(DetectorBulkUnavailableException::class.java) { oldBulk.listCandidates() }
+            assertThrows(DetectorNativeUnavailableException::class.java) { old.purge(NativePurgeReason.LOGOUT) }
+            assertFalse(current.getSettings().requestedEnabled)
+            current.registerOwner("detector-ipc-probe-owner")
+            val second = registerSession()
+            assertNotEquals(first, second)
+            val stale = request("nativeDeleteAllCandidates", PaymentDetectorNativeProtocol.request(Bundle().apply {
+                putString("session", first)
+            }))
+            assertEquals("OWNER_SESSION_STALE", stale.getString("status"))
+            assertThrows(DetectorNativeUnavailableException::class.java) { old.deleteAllCandidates() }
+            assertFalse(current.getSettings().requestedEnabled)
+        } finally {
+            // Debug fixture cleanup only, independent of client session.
+            assertEquals("OK", request("purge").getString("status"))
+        }
+    }
+
+    @Test
     fun invalidRequestsAreRejectedBeforeMutationAndTransportFailureIsNotAnEmptyResult() {
         try {
             native.registerOwner("detector-ipc-probe-owner")
             native.updateSettings(false, emptySet())
+            val session = registerSession()
             val wrong = request("nativeUpdateSettings", Bundle().apply {
-                putInt("version", 1)
+                putInt("version", PaymentDetectorNativeProtocol.VERSION)
+                putString("session", session)
                 putString("requestedEnabled", "true")
                 putStringArrayList("selectedPackages", arrayListOf())
             })
             assertEquals("INVALID_REQUEST", wrong.getString("status"))
             assertFalse(native.getSettings().requestedEnabled)
             val extra = request("nativePurge", Bundle().apply {
-                putInt("version", 1)
+                putInt("version", PaymentDetectorNativeProtocol.VERSION)
+                putString("session", session)
                 putString("reason", "local_reset")
                 putString("extra", "synthetic")
             })
