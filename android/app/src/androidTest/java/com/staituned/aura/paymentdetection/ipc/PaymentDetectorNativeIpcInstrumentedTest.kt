@@ -9,6 +9,7 @@ import com.staituned.aura.paymentdetection.data.CandidateStatus
 import com.staituned.aura.paymentdetection.data.CandidateTokenException
 import com.staituned.aura.paymentdetection.data.NativePurgeReason
 import com.staituned.aura.paymentdetection.data.PaymentDetectionSettings
+import com.staituned.aura.paymentdetection.security.SecureOpaqueId
 import com.staituned.aura.paymentdetection.service.PaymentDetectionNativeEndpoint
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -33,6 +34,7 @@ class PaymentDetectorNativeIpcInstrumentedTest {
     private fun registerSession(uid: String = "detector-ipc-probe-owner"): String {
         val reply = request("nativeRegisterOwner", PaymentDetectorNativeProtocol.request(Bundle().apply {
             putString("uid", uid)
+            putString("operationId", SecureOpaqueId.create())
         }))
         assertEquals("OK", reply.getString("status"))
         return checkNotNull(reply.getBundle("value")?.getString("session"))
@@ -127,6 +129,57 @@ class PaymentDetectorNativeIpcInstrumentedTest {
     }
 
     @Test
+    fun lostLifecycleRepliesAreReadBackWithoutReplayingMutation() {
+        fun readback(method: String, operationId: String): Bundle =
+            request(method, PaymentDetectorNativeProtocol.request(Bundle().apply {
+                putString("operationId", operationId)
+            }))
+
+        try {
+            assertEquals("OK", request("purge").getString("status"))
+            val registerId = SecureOpaqueId.create()
+            val registerReply = request("nativeRegisterOwner", PaymentDetectorNativeProtocol.request(Bundle().apply {
+                putString("uid", "detector-ipc-probe-owner")
+                putString("operationId", registerId)
+            }))
+            assertEquals("OK", registerReply.getString("status"))
+            // Deliberately discard the returned owner session and read back.
+            val recovered = readback("nativeReconcileRegister", registerId)
+            assertEquals("OK", recovered.getString("status"))
+            val session = checkNotNull(recovered.getBundle("value")?.getString("session"))
+            assertEquals(registerReply.getBundle("value")?.getString("session"), session)
+            assertEquals("LIFECYCLE_OUTCOME_UNKNOWN", readback("nativeReconcilePurge", registerId).getString("status"))
+            assertEquals("LIFECYCLE_OUTCOME_UNKNOWN", readback("nativeReconcileRegister", SecureOpaqueId.create()).getString("status"))
+            assertEquals("INVALID_REQUEST", readback("nativeReconcileRegister", "invalid").getString("status"))
+
+            // A later registration of the same UID supersedes the old operation
+            // even though the persisted owner lifetime itself is unchanged.
+            assertEquals(session, registerSession())
+            assertEquals("LIFECYCLE_OUTCOME_UNKNOWN", readback("nativeReconcileRegister", registerId).getString("status"))
+
+            val purgeId = SecureOpaqueId.create()
+            val purgeReply = request("nativePurge", PaymentDetectorNativeProtocol.request(Bundle().apply {
+                putString("reason", "logout")
+                putString("session", session)
+                putString("operationId", purgeId)
+            }))
+            assertEquals("OK", purgeReply.getString("status"))
+            val purgeProof = readback("nativeReconcilePurge", purgeId)
+            assertEquals("OK", purgeProof.getString("status"))
+            assertTrue(checkNotNull(purgeProof.getBundle("value")).isEmpty)
+            assertFalse(request("status").getBoolean("ownerActive"))
+
+            // No owner alone is not proof of an arbitrary/older purge.
+            assertEquals("LIFECYCLE_OUTCOME_UNKNOWN", readback("nativeReconcilePurge", SecureOpaqueId.create()).getString("status"))
+            registerSession("detector-ipc-probe-other-owner")
+            assertEquals("LIFECYCLE_OUTCOME_UNKNOWN", readback("nativeReconcilePurge", purgeId).getString("status"))
+            assertTrue(request("status").getBoolean("ownerActive"))
+        } finally {
+            assertEquals("OK", request("purge").getString("status"))
+        }
+    }
+
+    @Test
     fun invalidRequestsAreRejectedBeforeMutationAndTransportFailureIsNotAnEmptyResult() {
         try {
             native.registerOwner("detector-ipc-probe-owner")
@@ -144,6 +197,7 @@ class PaymentDetectorNativeIpcInstrumentedTest {
                 putInt("version", PaymentDetectorNativeProtocol.VERSION)
                 putString("session", session)
                 putString("reason", "local_reset")
+                putString("operationId", SecureOpaqueId.create())
                 putString("extra", "synthetic")
             })
             assertEquals("INVALID_REQUEST", extra.getString("status"))

@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.os.SystemClock
+import com.staituned.aura.paymentdetection.security.SecureOpaqueId
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
@@ -66,6 +67,7 @@ class PaymentDetectorBulkIpcInstrumentedTest {
             val registered = checkNotNull(context.contentResolver.acquireUnstableContentProviderClient(authority)).use {
                 checkNotNull(it.call("nativeRegisterOwner", null, PaymentDetectorNativeProtocol.request(Bundle().apply {
                     putString("uid", "detector-ipc-probe-owner")
+                    putString("operationId", SecureOpaqueId.create())
                 })))
             }
             assertEquals("OK", registered.getString("status"))

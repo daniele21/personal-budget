@@ -36,6 +36,32 @@ class DetectorOwnerSessionGateTest {
     }
 
     @Test
+    fun uncertainColdRegistrationCannotAuthorizeAnUnconditionalPurge() {
+        val gate = DetectorOwnerSessionGate()
+        assertThrows(IllegalStateException::class.java) {
+            gate.register { error("lost first registration reply") }
+        }
+        assertThrows(IllegalStateException::class.java) {
+            gate.purge { throw AssertionError("unconditional purge must not run") }
+        }
+        assertNull(gate.capture())
+        val token = "b".repeat(24)
+        gate.register { token }
+        gate.purge { assertEquals(token, it) }
+    }
+
+    @Test
+    fun uncertainColdPurgeCannotBecomeUnconditionalAgain() {
+        val gate = DetectorOwnerSessionGate()
+        assertThrows(IllegalStateException::class.java) {
+            gate.purge { assertNull(it); error("lost first purge reply") }
+        }
+        assertThrows(IllegalStateException::class.java) {
+            gate.purge { throw AssertionError("unconditional purge must not run") }
+        }
+    }
+
+    @Test
     fun coldPurgeDoesNotBecomeUnconditionalAgain() {
         val gate = DetectorOwnerSessionGate()
         gate.purge { assertNull(it) }

@@ -14,6 +14,9 @@ internal object PaymentDetectorCommandArguments {
     fun ownerSession(value: String?): String =
         requireNotNull(value).also { require(candidateIdPattern.matches(it)) }
 
+    fun lifecycleOperationId(value: String?): String =
+        requireNotNull(value).also { require(candidateIdPattern.matches(it)) }
+
     fun ownerUid(value: String?): String =
         requireNotNull(value).also { require(it.isNotBlank() && it.length <= 256) }
 }

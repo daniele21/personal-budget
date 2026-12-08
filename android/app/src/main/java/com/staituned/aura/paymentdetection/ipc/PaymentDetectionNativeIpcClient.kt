@@ -8,6 +8,7 @@ import com.staituned.aura.paymentdetection.data.CandidateStateException
 import com.staituned.aura.paymentdetection.data.CandidateTokenException
 import com.staituned.aura.paymentdetection.data.NativePurgeReason
 import com.staituned.aura.paymentdetection.data.PaymentDetectorCommandArguments
+import com.staituned.aura.paymentdetection.security.SecureOpaqueId
 import com.staituned.aura.paymentdetection.service.PaymentDetectionNativeEndpoint
 import com.staituned.aura.paymentdetection.data.PaymentDetectionSettings
 import com.staituned.aura.paymentdetection.service.PaymentDetectorBulkEndpoint
@@ -17,6 +18,25 @@ import com.staituned.aura.paymentdetection.ipc.PaymentDetectorSmallValues.string
 internal class DetectorNativeUnavailableException(
     val ownerSessionStale: Boolean = false,
 ) : IllegalStateException("Detector command unavailable.")
+
+/**
+ * Perform a mutation once. Only an uncertain transport/endpoint result permits
+ * one bounded readback, never a second mutation. A definitive stale-owner
+ * rejection is preserved. Missing proof stays unavailable.
+ */
+internal fun <T : Any> executeLifecycleWithReadback(
+    mutation: () -> T,
+    readback: () -> T,
+): T = try {
+    mutation()
+} catch (failure: DetectorNativeUnavailableException) {
+    if (failure.ownerSessionStale) throw failure
+    try {
+        readback()
+    } catch (_: DetectorNativeUnavailableException) {
+        throw failure
+    }
+}
 
 /** Complete remote implementation. No automatic replay, no local storage fallback. */
 internal class PaymentDetectionNativeIpcClient(
@@ -34,18 +54,32 @@ internal class PaymentDetectionNativeIpcClient(
     override fun registerOwner(firebaseUid: String) {
         val uid = PaymentDetectorCommandArguments.ownerUid(firebaseUid)
         sessions.register {
-            call(DetectorNativeMethod.REGISTER, Bundle().apply { putString("uid", uid) }) {
-                PaymentDetectorCommandArguments.ownerSession(it.exact("session").string("session"))
-            }
+            val operationId = SecureOpaqueId.create()
+            executeLifecycleWithReadback(
+                mutation = {
+                    call(DetectorNativeMethod.REGISTER, lifecycleArguments(operationId).apply {
+                        putString("uid", uid)
+                    }, decode = ::readRegisteredSession)
+                },
+                readback = {
+                    call(DetectorNativeMethod.RECONCILE_REGISTER, lifecycleArguments(operationId), decode = ::readRegisteredSession)
+                },
+            )
         }
     }
 
     override fun purge(reason: NativePurgeReason) {
         sessions.purge { expected ->
-            unit(DetectorNativeMethod.PURGE, Bundle().apply {
-                putString("reason", reason.bridgeValue)
-                putString("session", expected)
-            })
+            val operationId = SecureOpaqueId.create()
+            executeLifecycleWithReadback(
+                mutation = {
+                    unit(DetectorNativeMethod.PURGE, lifecycleArguments(operationId).apply {
+                        putString("reason", reason.bridgeValue)
+                        putString("session", expected)
+                    })
+                },
+                readback = { unit(DetectorNativeMethod.RECONCILE_PURGE, lifecycleArguments(operationId)) },
+            )
         }
     }
 
@@ -90,6 +124,13 @@ internal class PaymentDetectionNativeIpcClient(
 
     override fun deleteAllCandidates() =
         call(DetectorNativeMethod.DELETE, decode = PaymentDetectorSmallValues::readCount)
+
+    private fun lifecycleArguments(operationId: String) = Bundle().apply {
+        putString("operationId", operationId)
+    }
+
+    private fun readRegisteredSession(value: Bundle) =
+        PaymentDetectorCommandArguments.ownerSession(value.exact("session").string("session"))
 
     private fun id(candidateId: String) = Bundle().apply {
         putString("id", PaymentDetectorCommandArguments.candidateId(candidateId))

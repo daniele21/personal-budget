@@ -24,6 +24,13 @@ import com.staituned.aura.paymentdetection.data.PaymentDetectionSettingsStore
  * Bounded recovery IDs may be applied only to the separate synthetic repository.
  */
 class PaymentDetectorIpcProbeProvider : ContentProvider() {
+    private val ownerBoundary by lazy {
+        val app = checkNotNull(context).applicationContext
+        PaymentDetectorOwnerCommandBoundary(PaymentDetectorIsolatedProbeState.lock) {
+            PaymentDetectionPrivacyStore(app, namespace = NAMESPACE).activeOwnerSession()
+        }
+    }
+
     override fun onCreate(): Boolean = true
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
@@ -32,7 +39,7 @@ class PaymentDetectorIpcProbeProvider : ContentProvider() {
         }
         val app = checkNotNull(context).applicationContext
         PaymentDetectorCommandDispatcher(
-            ownerBoundary = ownerBoundary(app),
+            ownerBoundary = ownerBoundary,
             native = { SyntheticNativeEndpoint(app) },
             bulk = { SyntheticAcceptanceRecoveryCommands(app) },
             maintenance = { SyntheticMaintenanceProbeCommands(app) },
@@ -64,6 +71,11 @@ class PaymentDetectorIpcProbeProvider : ContentProvider() {
         try {
             return synchronized(PaymentDetectorIsolatedProbeState.lock) {
                 try {
+                    // Fixture-only owner mutations bypass the typed protocol.
+                    // They must supersede its process-local completion receipt too.
+                    if (method in setOf("register", "purge", "prepareListener", "prepareAcceptanceRecovery")) {
+                        ownerBoundary.invalidateLifecycleReceipt()
+                    }
                     execute(method)
                 } catch (_: RuntimeException) {
                     // Do not leak exception messages or partially successful
@@ -74,12 +86,6 @@ class PaymentDetectorIpcProbeProvider : ContentProvider() {
         } finally {
             Binder.restoreCallingIdentity(identity)
         }
-    }
-
-    private fun ownerBoundary(app: android.content.Context) = PaymentDetectorOwnerCommandBoundary(
-        PaymentDetectorIsolatedProbeState.lock,
-    ) {
-        PaymentDetectionPrivacyStore(app, namespace = NAMESPACE).activeOwnerSession()
     }
 
     private fun validateRecoveryIds(arg: String?, extras: Bundle?): Bundle {
