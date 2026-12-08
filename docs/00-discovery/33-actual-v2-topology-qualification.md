@@ -42,3 +42,21 @@ physical prolonged idle, OEM binding refusal, actual auth callback
 ordering, or guarantee completion of a timed-out lifecycle mutation.
 Plan 18 real A56 evidence and release decision remain open. No production
 Manifest switch, personal-data experiment, or root-cause claim.
+
+## First qualification run and correction
+
+Exact HEAD 35f468e, hosted 48122398909: JVM/lint, release smoke, Web and
+70 Android instrumentation tests passed. Baseline/isolated probes passed;
+actual V2 upgrade and persistence after UI process death passed. Failure
+occurred after detector termination in the broad probe/receipt stage.
+The original receipt path did a second candidate listing plus a separate
+candidate get, and every observation registered the owner again (which
+signals WorkManager). Shared bounded IPC admission contention is plausible,
+not established by the available logs. Match the real adapter's one serial
+endpoint per UI process; register the synthetic owner once per endpoint.
+Read the candidate snapshot once per normal probe; exercise explicit get
+and refreshed list after acceptance recovery. Require the same UI process
+across detector death so the existing client must retain its session.
+Split diagnostic stages and classify exceptions by fixed codes; no
+read or mutation replay, timeout increase, or weakened persistence/grant
+assertion. All qualification gates remain required on the corrected head.

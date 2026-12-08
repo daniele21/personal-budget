@@ -592,6 +592,13 @@ describe('Android security configuration', () => {
     expect(readProjectFile('.github/workflows/internal-testing-preflight.yml')).toContain('npm run android:verify:listener-recovery -- --qualify-actual-topology');
     expect(verifier).toContain('files/aura_detector_topology_host_opt_in');
     expect(verifier).toContain('Actual V2 grant revocation stops processing: PASS');
+    const topologyHarness = readProjectFile('android/app/src/debug/java/com/staituned/aura/DetectorTopologyQualificationActivity.kt');
+    expect(topologyHarness).toContain('nativeEndpoint ?: PaymentDetectionNativeRoute.endpoint(app)');
+    expect(topologyHarness).toContain('if (registered) return');
+    expect(topologyHarness).toContain('fixture.payload.amountMinorUnits == 1234L');
+    expect(topologyHarness).toContain('native.getCandidate(id)');
+    expect(topologyHarness).toContain('is DetectorNativeUnavailableException -> "NATIVE_UNAVAILABLE"');
+    expect(verifier).toContain('afterDetectorDeath.uiPid === afterUiDeath.uiPid');
     expect(verifier).toContain('Actual V2 topology upgrade preserves grant and encrypted candidate: PASS');
     expect(verifier).toContain('Actual V2 topology rollback preserves grant and encrypted candidate: PASS');
     expect(verifier).toContain('Actual V2 detector persists after UI process death: PASS');

@@ -336,9 +336,11 @@ async function topologyCommand(mode) {
     }
     if (result?.request === request) {
       if (result.ok !== true) {
-        const stages = ['route', 'seed', 'probe', 'checkpoint', 'exercise', 'owner-change', 'cleanup', 'settings', 'candidates', 'maintenance', 'acceptance', 'receipt'];
+        const stages = ['route', 'seed', 'probe', 'checkpoint', 'exercise', 'owner-change', 'cleanup', 'register', 'settings', 'candidates', 'maintenance', 'acceptance', 'get-candidate', 'candidates-after-acceptance', 'fixture', 'diagnostics', 'access', 'receipt'];
+        const errors = ['NATIVE_UNAVAILABLE', 'BULK_UNAVAILABLE', 'PAYLOAD_UNAVAILABLE', 'CANDIDATE_NOT_FOUND', 'ARGUMENT_INVALID', 'CHECK_FAILED', 'UNEXPECTED'];
         const stage = stages.includes(result.stage) ? result.stage : 'unknown';
-        throw new Error('Topology command failed: ' + mode + ' / ' + stage);
+        const error = errors.includes(result.error) ? result.error : 'unknown';
+        throw new Error('Topology command failed: ' + mode + ' / ' + stage + ' / ' + error);
       }
       return result;
     }
@@ -419,8 +421,9 @@ async function verifyActualDetectorTopology() {
     await delay(2000);
     const afterDetectorDeath = await waitForTopology(p => p.selectedCallbacks > 0 && p.persisted > 0 &&
       p.sameFixture && p.connected, 'Actual V2 persistence after detector death');
-    assertTopology(auraProcessPid(qualifiedProcess) === recreated && afterDetectorDeath.approved,
-      'Recreated actual detector not stable');
+    assertTopology(auraProcessPid(qualifiedProcess) === recreated && afterDetectorDeath.approved &&
+      afterDetectorDeath.uiPid === afterUiDeath.uiPid,
+      'Recreated actual detector or retained UI client not stable');
     console.log('Actual V2 detector rebinds and persists after detector process death: PASS');
 
     const exercised = await topologyCommand('exercise');
