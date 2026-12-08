@@ -19,6 +19,14 @@ internal enum class NativePurgeReason(val bridgeValue: String) {
     }
 }
 
+internal class NotificationOwnerStamp(private val hash: String, private val session: String?) {
+    override fun equals(other: Any?): Boolean =
+        other is NotificationOwnerStamp && hash == other.hash && session == other.session
+
+    override fun hashCode(): Int = 31 * hash.hashCode() + (session?.hashCode() ?: 0)
+    override fun toString(): String = "NotificationOwnerStamp(redacted)"
+}
+
 internal class PaymentDetectionPrivacyStore(
     private val context: Context,
     private val ownerKeyHasher: OwnerKeyHasher = OwnerKeyHasher(),
@@ -39,10 +47,9 @@ internal class PaymentDetectionPrivacyStore(
     private val preferences
         get() = context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
 
-    @Synchronized
-    fun recoverInterruptedPurge() {
+    fun recoverInterruptedPurge() = PaymentDetectorStorageSerial.run {
         val state = preferences.all
-        if (!state.containsKey(PURGE_JOURNAL_KEY)) return
+        if (!state.containsKey(PURGE_JOURNAL_KEY)) return@run
         val reason = checkNotNull(
             NativePurgeReason.fromBridgeValue(state[PURGE_JOURNAL_KEY] as? String),
         ) {
@@ -55,11 +62,10 @@ internal class PaymentDetectionPrivacyStore(
      * The same native owner can be registered repeatedly during auth refresh.
      * Only actual owner transitions clear previous-owner alerts or diagnostics.
      */
-    @Synchronized
     fun registerOwner(
         firebaseUid: String,
         onOwnerTransition: () -> Unit = {},
-    ): Boolean {
+    ): Boolean = PaymentDetectorStorageSerial.run {
         recoverInterruptedPurge()
         val ownerKeyHash = ownerKeyHasher.hashFirebaseUid(firebaseUid)
         val previousOwner = preferences.getString(ACTIVE_OWNER_KEY, null)
@@ -69,7 +75,7 @@ internal class PaymentDetectionPrivacyStore(
             if (activeOwnerSession() == null) {
                 check(preferences.edit().putString(OWNER_SESSION_KEY, SecureOpaqueId.create()).commit())
             }
-            return false
+            return@run false
         }
 
         // Clear Android alerts before deleting the previous owner's local state.
@@ -85,11 +91,10 @@ internal class PaymentDetectionPrivacyStore(
         ) {
             "Unable to persist the native owner boundary."
         }
-        return true
+        true
     }
 
-    @Synchronized
-    fun purge(reason: NativePurgeReason) {
+    fun purge(reason: NativePurgeReason) = PaymentDetectorStorageSerial.run {
         if (reason == NativePurgeReason.TOTAL_DELETION) {
             PaymentDetectorStorageOwner.requireProductionProcess(context)
         }
@@ -109,6 +114,21 @@ internal class PaymentDetectionPrivacyStore(
         if (state.containsKey(PURGE_JOURNAL_KEY) || state[ACTIVE_OWNER_KEY] !is String) return null
         val session = state[OWNER_SESSION_KEY] as? String ?: return null
         return runCatching { PaymentDetectorCommandArguments.ownerSession(session) }.getOrNull()
+    }
+
+    /** Process-local equality stamp; never placed in an event, log or IPC reply.
+     * Legacy installations without a session retain their existing owner gate
+     * until registration backfills the durable lifetime.
+     */
+    internal fun notificationOwnerStamp(): NotificationOwnerStamp? {
+        val state = preferences.all
+        if (state.containsKey(PURGE_JOURNAL_KEY)) return null
+        val owner = state[ACTIVE_OWNER_KEY] as? String ?: return null
+        val session = state[OWNER_SESSION_KEY]
+        if (session != null && (session !is String ||
+                runCatching { PaymentDetectorCommandArguments.ownerSession(session) }.isFailure)
+        ) return null
+        return NotificationOwnerStamp(owner, session as? String)
     }
 
     internal fun hasActiveOwner(): Boolean =

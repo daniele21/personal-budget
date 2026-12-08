@@ -243,7 +243,8 @@ describe('Android security configuration', () => {
       'android/app/src/main/java/com/staituned/aura/paymentdetection/service/PaymentDetectionSettingsUi.kt',
     );
     expect(nativeController).toContain(': PaymentDetectionNativeEndpoint');
-    expect(plugin).toContain('private lateinit var native: PaymentDetectionNativeEndpoint');
+    expect(plugin).toContain('private val native: PaymentDetectionNativeEndpoint');
+    expect(plugin).toContain('get() = nativeStartup.get()');
     expect(plugin).toContain('settingsUi.openNotificationAccessSettings()');
     expect(plugin).toContain('settingsUi.openPaymentAlertSettings()');
     expect(endpoint).not.toMatch(/fun openNotificationAccessSettings|fun openPaymentAlertSettings|import android\.content\.Intent|import com\.getcapacitor/);
@@ -502,7 +503,7 @@ describe('Android security configuration', () => {
     expect(owner).toContain('fun productionProcessName(context: Context): String = context.packageName');
     expect(route).toContain('PaymentDetectorSchedulerOwner.requireDefaultProcess(app)');
     expect(route).toContain('if (ownerProcess == app.packageName)');
-    expect(route).toContain('PaymentDetectorMaintenanceIpcClient(app, authority(app), ownerProcess)');
+    expect(route).toContain('PaymentDetectorMaintenanceIpcClient(app, PaymentDetectorStorageOwner.productionAuthority(app), ownerProcess)');
     expect(route).not.toMatch(/catch\s*\(|getOrElse/);
     expect(controller).not.toContain('PaymentListenerRecoveryScheduler.');
     expect(controller).toContain('PaymentDetectorScheduleSignals.cancel(context)');
@@ -514,6 +515,56 @@ describe('Android security configuration', () => {
     expect(receiver).toContain('if (PaymentDetectorStorageOwner.productionProcessName(app) == app.packageName) return');
     expect(receiver).toContain('PaymentListenerRecoveryScheduler.syncForRepair(app)');
     expect(manifest).toMatch(/<receiver\s+android:name="\.paymentdetection\.service\.PaymentDetectorScheduleSignalReceiver"\s+android:exported="false"\s*\/>/);
+  });
+
+  it('rechecks deferred notification admission under storage exclusion before reading extras', () => {
+    const root = 'android/app/src/main/java/com/staituned/aura/paymentdetection/';
+    const listener = readProjectFile(root + 'listener/AuraNotificationListenerService.kt');
+    const gate = readProjectFile(root + 'listener/PaymentNotificationGate.kt');
+    const admission = readProjectFile(root + 'listener/OwnerNotificationAdmission.kt');
+    const store = readProjectFile(root + 'data/PaymentDetectionPrivacyStore.kt');
+    const repository = readProjectFile(root + 'data/PaymentCandidateRepository.kt');
+    const settings = readProjectFile(root + 'data/PaymentDetectionSettingsStore.kt');
+    const dispatcher = readProjectFile(root + 'ipc/PaymentDetectorCommandDispatcher.kt');
+    const provider = readProjectFile(root + 'ipc/PaymentDetectorCommandProvider.kt');
+    const manifest = readProjectFile('android/app/src/main/AndroidManifest.xml');
+    expect(gate).toContain('admission.runIfCurrent { sink(packageName, extract()) }');
+    expect(admission).toContain('privacyStore.notificationOwnerStamp() == ownerStamp');
+    expect(admission).toContain('settingsStore.notificationAdmissionWindow(packageName) == admissionWindow');
+    expect(admission).toContain('PaymentDetectorStorageSerial.run');
+    expect(listener).toContain('ownerNotificationAdmission(');
+    expect(listener).toContain('.forEach { enqueueNotification(it, ownerStamp, windowStartedAt) }');
+    expect(store).toContain('fun purge(reason: NativePurgeReason) = PaymentDetectorStorageSerial.run');
+    expect(repository).toContain('): T = PaymentDetectorStorageSerial.run');
+    expect(settings).toContain('return PaymentDetectorStorageSerial.tryRun');
+    expect(dispatcher).toContain('Binder.getCallingUid() != Process.myUid()');
+    expect(dispatcher).toContain('PaymentDetectorBulkProtocol.respond(method, arg, extras, ownerBoundary, bulk)');
+    expect(provider).toContain('check(PaymentDetectorStorageOwner.productionProcessName(app) != app.packageName)');
+    expect(provider).toContain('PaymentDetectorStorageOwner.requireProductionProcess(app)');
+    expect(manifest).not.toContain('PaymentDetectorCommandProvider');
+  });
+
+  it('initializes the detector adapter on the serial Capacitor worker, not during UI load', () => {
+    const root = 'android/app/src/main/java/com/staituned/aura/paymentdetection/';
+    const startup = readProjectFile(root + 'service/DetectorEndpointStartup.kt');
+    const route = readProjectFile(root + 'service/PaymentDetectionNativeRoute.kt');
+    const owner = readProjectFile(root + 'data/PaymentDetectorStorageOwner.kt');
+    const plugin = readProjectFile('android/app/src/main/java/com/staituned/aura/PaymentDetectionPrivacyPlugin.kt');
+    expect(plugin).toContain('execute { runCatching { native } }');
+    expect(plugin).toContain('nativeStartup.close()');
+    expect(plugin).not.toContain('native.initialize()');
+    expect(plugin).not.toContain('PaymentDetectionNativeController(');
+    expect(plugin).toContain('ACCESS_STATUS_UNAVAILABLE');
+    expect(plugin).toContain('SUPPORTED_APPS_UNAVAILABLE');
+    expect(startup).toContain('requireWorker()');
+    expect(startup).toContain('check(!closed)');
+    expect(startup).toContain('initialize(value)');
+    expect(route).toContain('Looper.myLooper() != Looper.getMainLooper()');
+    expect(route).toContain('PaymentDetectorSchedulerOwner.requireDefaultProcess(app)');
+    expect(route).toContain('PaymentDetectorStorageOwner.productionProcessName(app)');
+    expect(route).toContain('PaymentDetectionNativeIpcClient(app, PaymentDetectorStorageOwner.productionAuthority(app), ownerProcess)');
+    expect(owner).toContain('fun productionAuthority(context: Context)');
+    expect(route).not.toMatch(/catch\s*\(|getOrElse/);
   });
 
   it('keeps listener recovery verification emulator-only and redacted', () => {

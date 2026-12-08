@@ -95,13 +95,16 @@ internal class PaymentCandidateRepository(
             dao: PaymentCandidateDao,
             ownerKeyHash: String,
         ) -> T,
-    ): T {
+    ): T = PaymentDetectorStorageSerial.run {
+        check(privacyStore.requireActiveOwnerHash() == expectedOwnerKeyHash) {
+            "Native payment owner changed before database operation."
+        }
         val database = openDatabase()
         val dao = database.candidateDao()
         check(privacyStore.requireActiveOwnerHash() == expectedOwnerKeyHash) {
             "Native payment owner changed during database operation."
         }
-        return block(database, dao, expectedOwnerKeyHash)
+        block(database, dao, expectedOwnerKeyHash)
     }
 
     fun persist(

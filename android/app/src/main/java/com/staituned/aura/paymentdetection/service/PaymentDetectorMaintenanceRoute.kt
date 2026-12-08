@@ -10,9 +10,6 @@ import com.staituned.aura.paymentdetection.ipc.PaymentDetectorMaintenanceIpcClie
  * or unavailable remote endpoint never causes a local-storage fallback.
  */
 internal object PaymentDetectorMaintenanceRoute {
-    fun authority(context: Context): String =
-        "${context.packageName}.payment_detector"
-
     fun endpoint(context: Context): PaymentDetectorMaintenanceEndpoint {
         val app = context.applicationContext
         PaymentDetectorSchedulerOwner.requireDefaultProcess(app)
@@ -20,7 +17,7 @@ internal object PaymentDetectorMaintenanceRoute {
         return if (ownerProcess == app.packageName) {
             PaymentDetectorMaintenanceCommands(app)
         } else {
-            PaymentDetectorMaintenanceIpcClient(app, authority(app), ownerProcess)
+            PaymentDetectorMaintenanceIpcClient(app, PaymentDetectorStorageOwner.productionAuthority(app), ownerProcess)
         }
     }
 }

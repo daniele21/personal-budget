@@ -9,6 +9,10 @@ import java.util.concurrent.RejectedExecutionException
  * The package and user-selection gates execute before the deferred extractor.
  * Calling code must place every notification-extras access inside `extract`.
  */
+internal fun interface PaymentNotificationAdmission {
+    fun runIfCurrent(process: () -> Unit)
+}
+
 internal class PaymentNotificationGate(
     private val isProcessingAllowed: (String) -> Boolean,
     private val executor: Executor = Executors.newSingleThreadExecutor(),
@@ -17,13 +21,16 @@ internal class PaymentNotificationGate(
 ) {
     fun onNotificationPosted(
         packageName: String,
+        admission: PaymentNotificationAdmission = PaymentNotificationAdmission { process ->
+            if (isProcessingAllowed(packageName)) process()
+        },
         extract: () -> PaymentNotificationEnvelope,
     ) {
         if (!isProcessingAllowed(packageName)) return
         try {
             executor.execute {
                 try {
-                    sink(packageName, extract())
+                    admission.runIfCurrent { sink(packageName, extract()) }
                 } catch (_: RuntimeException) {
                     onFailure()
                 }

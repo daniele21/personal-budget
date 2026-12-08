@@ -30,25 +30,13 @@ class PaymentDetectorIpcProbeProvider : ContentProvider() {
         if (Binder.getCallingUid() != Process.myUid()) {
             throw SecurityException("Private detector IPC.")
         }
-        if (PaymentDetectorMaintenanceProtocol.recognizes(method)) {
-            return synchronized(PaymentDetectorIsolatedProbeState.lock) {
-                PaymentDetectorMaintenanceProtocol.respond(method, arg, extras) {
-                    SyntheticMaintenanceProbeCommands(checkNotNull(context).applicationContext)
-                }
-            }
-        }
-        if (PaymentDetectorNativeProtocol.recognizes(method)) {
-            val app = checkNotNull(context).applicationContext
-            return PaymentDetectorNativeProtocol.respond(method, arg, extras, ownerBoundary(app)) {
-                SyntheticNativeEndpoint(app)
-            }
-        }
-        if (PaymentDetectorBulkProtocol.recognizes(method)) {
-            val app = checkNotNull(context).applicationContext
-            return PaymentDetectorBulkProtocol.respond(method, arg, extras, ownerBoundary(app)) {
-                SyntheticAcceptanceRecoveryCommands(app)
-            }
-        }
+        val app = checkNotNull(context).applicationContext
+        PaymentDetectorCommandDispatcher(
+            ownerBoundary = ownerBoundary(app),
+            native = { SyntheticNativeEndpoint(app) },
+            bulk = { SyntheticAcceptanceRecoveryCommands(app) },
+            maintenance = { SyntheticMaintenanceProbeCommands(app) },
+        ).dispatch(method, arg, extras)?.let { return it }
         // Fixed synthetic response fixtures, no storage or real payment data.
         if (method == "candidateResponseProbe" || method == "recoveryResponseProbe") {
             return PaymentDetectorResponseProbe.respond(method, arg, extras, ::reply)

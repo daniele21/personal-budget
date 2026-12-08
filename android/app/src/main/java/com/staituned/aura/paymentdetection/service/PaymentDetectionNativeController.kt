@@ -8,6 +8,7 @@ import com.staituned.aura.paymentdetection.data.PaymentCandidateRepository
 import com.staituned.aura.paymentdetection.data.PaymentDetectionPrivacyStore
 import com.staituned.aura.paymentdetection.data.PaymentDetectionSettings
 import com.staituned.aura.paymentdetection.data.PaymentDetectionSettingsStore
+import com.staituned.aura.paymentdetection.data.PaymentDetectorStorageSerial
 import com.staituned.aura.paymentdetection.data.SupportedPaymentAppCatalog
 import com.staituned.aura.paymentdetection.events.PaymentCandidateChange
 import com.staituned.aura.paymentdetection.events.PaymentCandidateChangeReason
@@ -51,7 +52,7 @@ internal class PaymentDetectionNativeController(context: Context) : PaymentDetec
         }
     }
 
-    override fun registerOwner(firebaseUid: String) {
+    override fun registerOwner(firebaseUid: String) = PaymentDetectorStorageSerial.run {
         val ownerChanged = privacyStore.registerOwner(firebaseUid) {
             candidateNotifier.cancelAll()
         }
@@ -61,7 +62,7 @@ internal class PaymentDetectionNativeController(context: Context) : PaymentDetec
         PaymentDetectorScheduleSignals.reconcile(context)
     }
 
-    override fun purge(reason: NativePurgeReason) {
+    override fun purge(reason: NativePurgeReason) = PaymentDetectorStorageSerial.run {
         candidateNotifier.cancelAll()
         privacyStore.purge(reason)
         PaymentDetectionListenerRuntime.resetDiagnostics()
@@ -80,14 +81,18 @@ internal class PaymentDetectionNativeController(context: Context) : PaymentDetec
         requestedEnabled: Boolean,
         selectedPackages: Set<String>,
     ): PaymentDetectionSettings {
-        val settings = settingsStore.updateSettings(requestedEnabled, selectedPackages)
-        if (settings.requestedEnabled) {
-            PaymentDetectorScheduleSignals.reconcile(context)
-            recoverNotificationListenerIfNeeded(settings)
-        } else {
-            PaymentDetectorScheduleSignals.cancel(context)
-            candidateNotifier.cancelAll()
+        val settings = PaymentDetectorStorageSerial.run {
+            settingsStore.updateSettings(requestedEnabled, selectedPackages).also {
+                if (it.requestedEnabled) {
+                    PaymentDetectorScheduleSignals.reconcile(context)
+                } else {
+                    PaymentDetectorScheduleSignals.cancel(context)
+                    candidateNotifier.cancelAll()
+                }
+            }
         }
+        // Never hold the storage lock across a main-looper health probe.
+        recoverNotificationListenerIfNeeded(settings)
         return settings
     }
 

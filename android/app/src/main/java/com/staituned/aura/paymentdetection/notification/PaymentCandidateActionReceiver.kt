@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import com.staituned.aura.paymentdetection.bridge.PaymentDetectionBridgeValidator
 import com.staituned.aura.paymentdetection.data.PaymentCandidateRepository
+import com.staituned.aura.paymentdetection.data.PaymentDetectorStorageSerial
 import com.staituned.aura.paymentdetection.events.PaymentCandidateChange
 import com.staituned.aura.paymentdetection.events.PaymentCandidateChangeReason
 import com.staituned.aura.paymentdetection.events.PaymentCandidateEventBus
@@ -34,19 +35,24 @@ class PaymentCandidateActionReceiver : BroadcastReceiver() {
         val pendingResult = goAsync()
         executor.execute {
             try {
-                PaymentCandidateRepository(context).ignore(candidateId)
-                PaymentCandidateEventBus.publish(
-                    context,
-                    PaymentCandidateChange(
-                        PaymentCandidateChangeReason.IGNORED,
-                        candidateId,
-                    ),
-                )
-            } catch (_: RuntimeException) {
-                // Missing, expired, wrong-owner, and storage failures are a
-                // privacy-safe no-op from the notification action.
+                PaymentDetectorStorageSerial.run {
+                    try {
+                        PaymentCandidateRepository(context).ignore(candidateId)
+                        PaymentCandidateEventBus.publish(
+                            context,
+                            PaymentCandidateChange(
+                                PaymentCandidateChangeReason.IGNORED,
+                                candidateId,
+                            ),
+                        )
+                    } catch (_: RuntimeException) {
+                        // Missing, expired, wrong-owner, and storage failures
+                        // are a privacy-safe no-op from the notification action.
+                    } finally {
+                        PaymentCandidateNotifier(context).cancel(candidateId)
+                    }
+                }
             } finally {
-                PaymentCandidateNotifier(context).cancel(candidateId)
                 pendingResult.finish()
             }
         }

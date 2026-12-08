@@ -38,11 +38,10 @@ internal class PaymentDetectionSettingsStore(
         )
     }
 
-    @Synchronized
     fun updateSettings(
         requestedEnabled: Boolean,
         selectedPackages: Set<String>,
-    ): PaymentDetectionSettings {
+    ): PaymentDetectionSettings = PaymentDetectorStorageSerial.run {
         privacyStore.requireActiveOwnerHash()
         require(SupportedPaymentAppCatalog.packageNames().containsAll(selectedPackages)) {
             "Unsupported payment source."
@@ -75,7 +74,7 @@ internal class PaymentDetectionSettingsStore(
         check(editor.commit()) {
             "Unable to persist payment-detection settings."
         }
-        return getSettings()
+        getSettings()
     }
 
     /**
@@ -87,7 +86,6 @@ internal class PaymentDetectionSettingsStore(
      * no recovery metadata start at "now" and never retroactively inspect tray
      * content that predates this migration.
      */
-    @Synchronized
     fun recoveryWindowStartedAt(): Long? {
         privacyStore.requireActiveOwnerHash()
         val preferences = preferences
@@ -96,17 +94,41 @@ internal class PaymentDetectionSettingsStore(
         val existing = preferences.getLong(RECOVERY_WINDOW_STARTED_AT, 0L)
         if (existing > 0L) return existing
 
-        val legacy = preferences.getLong(LEGACY_RECOVERY_BASELINE_AT, 0L)
-        val startedAt = legacy.takeIf { it > 0L }?.coerceAtMost(now()) ?: now()
-        check(
-            preferences.edit()
-                .putLong(RECOVERY_WINDOW_STARTED_AT, startedAt)
-                .remove(LEGACY_RECOVERY_BASELINE_AT)
-                .commit(),
-        ) {
-            "Unable to persist listener recovery window."
+        // A callback must never block behind a storage command while that
+        // command waits for a listener health probe. Only the legacy write
+        // needs exclusion; re-read state after acquiring it, or fail closed.
+        return PaymentDetectorStorageSerial.tryRun {
+            privacyStore.requireActiveOwnerHash()
+            val current = this.preferences
+            if (!current.getBoolean(REQUESTED_ENABLED, false)) return@tryRun null
+            val persisted = current.getLong(RECOVERY_WINDOW_STARTED_AT, 0L)
+            if (persisted > 0L) return@tryRun persisted
+            val legacy = current.getLong(LEGACY_RECOVERY_BASELINE_AT, 0L)
+            val startedAt = legacy.takeIf { it > 0L }?.coerceAtMost(now()) ?: now()
+            check(
+                current.edit()
+                    .putLong(RECOVERY_WINDOW_STARTED_AT, startedAt)
+                    .remove(LEGACY_RECOVERY_BASELINE_AT)
+                    .commit(),
+            ) {
+                "Unable to persist listener recovery window."
+            }
+            startedAt
         }
-        return startedAt
+    }
+
+    /** Read-only opt-in epoch used by deferred notification admission. */
+    internal fun notificationAdmissionWindow(packageName: String): Long? {
+        if (!privacyStore.hasActiveOwner() ||
+            SupportedPaymentAppCatalog.findByPackageName(packageName) == null
+        ) return null
+        val state = preferences.all
+        if (state[REQUESTED_ENABLED] != true ||
+            packageName !in (state[SELECTED_PACKAGES] as? Set<*> ?: emptySet<Any>())
+        ) return null
+        return (state[RECOVERY_WINDOW_STARTED_AT] as? Long)?.takeIf { it > 0L }
+            ?: (state[LEGACY_RECOVERY_BASELINE_AT] as? Long)?.takeIf { it > 0L }
+            ?: 0L
     }
 
     fun isProcessingAllowed(packageName: String): Boolean {

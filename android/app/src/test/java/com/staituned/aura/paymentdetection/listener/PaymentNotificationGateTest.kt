@@ -107,6 +107,42 @@ class PaymentNotificationGateTest {
         assertEquals(1, failures)
     }
 
+    @Test
+    fun queuedNotificationDoesNotReadExtrasAfterSelectionIsRevoked() {
+        var allowed = true
+        var reads = 0
+        val pending = mutableListOf<Runnable>()
+        val gate = PaymentNotificationGate(
+            isProcessingAllowed = { allowed },
+            executor = Executor { pending.add(it) },
+        )
+        gate.onNotificationPosted("synthetic") { reads++; envelope() }
+        allowed = false
+        pending.single().run()
+        assertEquals(0, reads)
+    }
+
+    @Test
+    fun queuedNotificationDoesNotReadExtrasAfterOwnerLifetimeChanges() {
+        var owner = "first"
+        var reads = 0
+        var accepted = 0
+        val pending = mutableListOf<Runnable>()
+        val gate = PaymentNotificationGate(
+            isProcessingAllowed = { true },
+            executor = Executor { pending.add(it) },
+            sink = { _, _ -> accepted++ },
+        )
+        val captured = owner
+        gate.onNotificationPosted("synthetic", PaymentNotificationAdmission { process ->
+            if (captured == owner) process()
+        }) { reads++; envelope() }
+        owner = "second"
+        pending.single().run()
+        assertEquals(0, reads)
+        assertEquals(0, accepted)
+    }
+
     private fun envelope() = PaymentNotificationEnvelope(
         title = "Synthetic",
         text = "Synthetic",
