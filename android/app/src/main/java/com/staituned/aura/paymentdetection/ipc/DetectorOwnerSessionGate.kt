@@ -16,6 +16,7 @@ internal class DetectorOwnerSessionGate {
     private var generation = 0L
     private var active: Ticket? = null
     private var purgeExpectation: String? = null
+    private var lifecycleAttempted = false
 
     fun capture(): Ticket? = synchronized(lock) { active }
 
@@ -32,6 +33,7 @@ internal class DetectorOwnerSessionGate {
 
     fun register(operation: () -> String) = transition {
         invalidateAll()
+        synchronized(lock) { lifecycleAttempted = true }
         val session = operation()
         synchronized(lock) {
             purgeExpectation = session
@@ -41,7 +43,15 @@ internal class DetectorOwnerSessionGate {
 
     fun purge(operation: (String?) -> Unit) = transition {
         invalidateAll()
-        val expected = synchronized(lock) { purgeExpectation }
+        val expected = synchronized(lock) {
+            // A genuinely cold client can request an explicit purge once.
+            // A failed first transition must not reopen unconditional purge.
+            check(!lifecycleAttempted || purgeExpectation != null) {
+                "Detector lifecycle outcome unknown."
+            }
+            lifecycleAttempted = true
+            purgeExpectation
+        }
         operation(expected)
         synchronized(lock) {
             // Keep the old expectation, even after success, so a delayed

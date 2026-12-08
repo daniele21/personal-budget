@@ -21,8 +21,10 @@ internal enum class DetectorNativeMethod(
     vararg val keys: String,
 ) {
     INITIALIZE("nativeInitialize", false),
-    REGISTER("nativeRegisterOwner", false, "uid"),
-    PURGE("nativePurge", false, "reason", "session"),
+    REGISTER("nativeRegisterOwner", false, "uid", "operationId"),
+    PURGE("nativePurge", false, "reason", "session", "operationId"),
+    RECONCILE_REGISTER("nativeReconcileRegister", false, "operationId"),
+    RECONCILE_PURGE("nativeReconcilePurge", false, "operationId"),
     SETTINGS("nativeGetSettings", true),
     STATUS_SETTINGS("nativeGetStatusSettings", true),
     UPDATE("nativeUpdateSettings", true, "requestedEnabled", "selectedPackages"),
@@ -42,11 +44,12 @@ internal enum class DetectorNativeMethod(
 
 /** Validate complete arguments before constructing a detector-owned endpoint. */
 internal object PaymentDetectorNativeProtocol {
-    const val VERSION = 2
+    const val VERSION = 3
 
     private data class Prepared(
         val command: DetectorNativeMethod,
         val session: String?,
+        val operationId: String?,
         val operation: (PaymentDetectionNativeEndpoint) -> Bundle,
     )
 
@@ -73,7 +76,10 @@ internal object PaymentDetectorNativeProtocol {
                     PaymentDetectorOwnerCommandBoundary.validatePurgeExpectation(args.nullableString("session"))
                 else -> null
             }
-            Prepared(command, session, prepare(command, args))
+            val operationId = if ("operationId" in command.keys) {
+                PaymentDetectorCommandArguments.lifecycleOperationId(args.string("operationId"))
+            } else null
+            Prepared(command, session, operationId, prepare(command, args))
         } catch (_: RuntimeException) {
             return reply("INVALID_REQUEST")
         }
@@ -84,18 +90,51 @@ internal object PaymentDetectorNativeProtocol {
                     prepared.command.requiresOwner -> ownerBoundary.requireCurrent(checkNotNull(prepared.session))
                     prepared.command == DetectorNativeMethod.PURGE -> ownerBoundary.requirePurgeExpectation(prepared.session)
                 }
-                val result = if (prepared.command == DetectorNativeMethod.VERIFY_SESSION) {
+                val command = prepared.command
+                val reconciliationKind = when (command) {
+                    DetectorNativeMethod.RECONCILE_REGISTER -> DetectorLifecycleKind.REGISTER
+                    DetectorNativeMethod.RECONCILE_PURGE -> DetectorLifecycleKind.PURGE
+                    else -> null
+                }
+                if (reconciliationKind != null) {
+                    val session = ownerBoundary.reconcileLifecycle(
+                        checkNotNull(prepared.operationId), reconciliationKind,
+                    )
+                    return@run reply("OK", Bundle().apply {
+                        if (reconciliationKind == DetectorLifecycleKind.REGISTER) {
+                            putString("session", checkNotNull(session))
+                        }
+                    })
+                }
+                val mutationKind = when (command) {
+                    DetectorNativeMethod.REGISTER -> DetectorLifecycleKind.REGISTER
+                    DetectorNativeMethod.PURGE -> DetectorLifecycleKind.PURGE
+                    else -> null
+                }
+                if (mutationKind != null || command == DetectorNativeMethod.INITIALIZE) {
+                    // Invalidate before any new accepted lifecycle operation,
+                    // including initialization that can recover an interrupted purge.
+                    ownerBoundary.invalidateLifecycleReceipt()
+                }
+                val result = if (command == DetectorNativeMethod.VERIFY_SESSION) {
                     Bundle()
                 } else {
                     prepared.operation(endpoint())
                 }
-                if (prepared.command == DetectorNativeMethod.REGISTER) {
-                    result.putString("session", ownerBoundary.registeredSession())
+                if (mutationKind != null) {
+                    val session = ownerBoundary.recordLifecycle(
+                        checkNotNull(prepared.operationId), mutationKind,
+                    )
+                    if (mutationKind == DetectorLifecycleKind.REGISTER) {
+                        result.putString("session", checkNotNull(session))
+                    }
                 }
                 reply("OK", result)
             }
         } catch (_: DetectorOwnerSessionChangedException) {
             return reply("OWNER_SESSION_STALE")
+        } catch (_: DetectorLifecycleOutcomeUnknownException) {
+            return reply("LIFECYCLE_OUTCOME_UNKNOWN")
         } catch (_: CandidateNotFoundException) {
             return reply("CANDIDATE_NOT_FOUND")
         } catch (_: CandidateTokenException) {
@@ -117,7 +156,9 @@ internal object PaymentDetectorNativeProtocol {
         with(PaymentDetectorSmallValues) {
             when (command) {
                 DetectorNativeMethod.INITIALIZE -> { owner -> owner.initialize(); Bundle() }
-                DetectorNativeMethod.VERIFY_SESSION -> { _ -> Bundle() }
+                DetectorNativeMethod.VERIFY_SESSION,
+                DetectorNativeMethod.RECONCILE_REGISTER,
+                DetectorNativeMethod.RECONCILE_PURGE -> { _ -> Bundle() }
                 DetectorNativeMethod.REGISTER -> {
                     val uid = PaymentDetectorCommandArguments.ownerUid(args.string("uid"))
                     val run: (PaymentDetectionNativeEndpoint) -> Bundle = { owner -> owner.registerOwner(uid); Bundle() }
