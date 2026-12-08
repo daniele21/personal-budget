@@ -112,3 +112,24 @@ actual complementary Mac lane. Measure before claiming time savings.
 The hosted selector job includes a three-case shell control-flow fixture
 for complementary/full/invalid/failure paths and temporary cleanup. Actual
 Mac evidence remains required separately.
+
+## Android emulator critical path
+
+#115 (48178611640, job 147875332879): 551s total; SDK/emulator install
+118s, boot 51s, instrumentation 215s, listener verifier 123s. Instrumentation
+Gradle invocation took 194s; the following verifier's baseline assemble was
+already up-to-date (2s), qualified and restored baseline builds took 4s each.
+Do not remove the verifier's rebuilds or replace clean device state with an
+AVD snapshot. The hosted job now starts the same fresh API36 emulator, builds
+ordinary debug APK, instrumentation APK and synthetic notification source while
+it boots, then checks the exact emulator serial and boot state before running
+the unchanged connected Gradle task. Debug assets are synchronized once;
+the connected task remains responsible for actual test installation/execution
+and source fixture cleanup. No prebuilt artifact from another head, no cache
+of device state, no test selection or timeout change. Compare total wall time
+and Gradle up-to-date counts; concurrency may compete for runner resources.
+SDK system-image caching is deferred until download/restore economics and
+package provenance are established. FULL / REMOTE_AUTOMATED for workflow
+change; actual Android instrumentation and all recovery scenarios required.
+#115 complementary Mac: 197s versus 423s (#113), -53.4%, with 17/17 WebKit
+and ARM64 test APK passed; hosted FULL retained.
