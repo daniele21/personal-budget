@@ -46,7 +46,7 @@ class PaymentDetectionNativeControllerInstrumentedTest {
     @Test
     fun nativeCommandsNeedNoActivityAndPreserveOwnerAndOptInBoundaries() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val controller = PaymentDetectionNativeController(context)
+        val controller: PaymentDetectionNativeEndpoint = PaymentDetectionNativeController(context)
         controller.purge(NativePurgeReason.LOCAL_RESET)
         try {
             controller.initialize()

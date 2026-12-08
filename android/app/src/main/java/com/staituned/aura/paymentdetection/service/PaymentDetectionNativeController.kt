@@ -34,7 +34,7 @@ internal data class PaymentDetectionAccessSnapshot(
  * share the default app process and the existing owner/storage invariants.
  * Moving it across a process boundary requires an explicit IPC contract.
  */
-internal class PaymentDetectionNativeController(context: Context) {
+internal class PaymentDetectionNativeController(context: Context) : PaymentDetectionNativeEndpoint {
     private val context = context.applicationContext
     private val privacyStore = PaymentDetectionPrivacyStore(this.context)
     private val settingsStore = PaymentDetectionSettingsStore(this.context, privacyStore)
@@ -42,7 +42,7 @@ internal class PaymentDetectionNativeController(context: Context) {
     private val candidateRepository = PaymentCandidateRepository(this.context, privacyStore)
     private val candidateNotifier = PaymentCandidateNotifier(this.context)
 
-    fun initialize() {
+    override fun initialize() {
         accessController.synchronizeComponentLifecycle()
         try {
             privacyStore.recoverInterruptedPurge()
@@ -51,7 +51,7 @@ internal class PaymentDetectionNativeController(context: Context) {
         }
     }
 
-    fun registerOwner(firebaseUid: String) {
+    override fun registerOwner(firebaseUid: String) {
         val ownerChanged = privacyStore.registerOwner(firebaseUid) {
             candidateNotifier.cancelAll()
         }
@@ -61,22 +61,22 @@ internal class PaymentDetectionNativeController(context: Context) {
         PaymentListenerRecoveryScheduler.sync(context)
     }
 
-    fun purge(reason: NativePurgeReason) {
+    override fun purge(reason: NativePurgeReason) {
         candidateNotifier.cancelAll()
         privacyStore.purge(reason)
         PaymentDetectionListenerRuntime.resetDiagnostics()
         PaymentListenerRecoveryScheduler.cancel(context)
     }
 
-    fun getSettings() = settingsStore.getSettings()
+    override fun getSettings() = settingsStore.getSettings()
 
-    fun getStatusSettings(): PaymentDetectionSettings {
+    override fun getStatusSettings(): PaymentDetectionSettings {
         val settings = settingsStore.getSettings()
         recoverNotificationListenerIfNeeded(settings)
         return settings
     }
 
-    fun updateSettings(
+    override fun updateSettings(
         requestedEnabled: Boolean,
         selectedPackages: Set<String>,
     ): PaymentDetectionSettings {
@@ -91,21 +91,17 @@ internal class PaymentDetectionNativeController(context: Context) {
         return settings
     }
 
-    fun listSupportedApps() = SupportedPaymentAppCatalog.supportedApps(context)
+    override fun listSupportedApps() = SupportedPaymentAppCatalog.supportedApps(context)
 
-    fun hasCurrentGrant(): Boolean = accessController.state().currentGranted
+    override fun hasCurrentGrant(): Boolean = accessController.state().currentGranted
 
-    fun openNotificationAccessSettings(): Boolean = accessController.openSettings()
-
-    fun openPaymentAlertSettings(): Boolean = candidateNotifier.openCandidateAlertSettings()
-
-    fun repairNotificationListener(): Boolean {
+    override fun repairNotificationListener(): Boolean {
         if (!accessController.repairListenerIfGranted()) return false
         PaymentListenerRecoveryScheduler.runSoon(context)
         return true
     }
 
-    fun accessSnapshot(): PaymentDetectionAccessSnapshot {
+    override fun accessSnapshot(): PaymentDetectionAccessSnapshot {
         val granted = accessController.isGranted()
         val system = accessController.systemEvidence()
         return PaymentDetectionAccessSnapshot(
@@ -122,15 +118,15 @@ internal class PaymentDetectionNativeController(context: Context) {
         )
     }
 
-    fun diagnostics() = PaymentDetectionListenerRuntime.diagnosticsSnapshot()
+    override fun diagnostics() = PaymentDetectionListenerRuntime.diagnosticsSnapshot()
 
-    fun processEvidence() = AppProcessLifecycleDiagnostics.read(context)
+    override fun processEvidence() = AppProcessLifecycleDiagnostics.read(context)
 
-    fun listCandidates() = candidateRepository.listPending()
+    override fun listCandidates() = candidateRepository.listPending()
 
-    fun getCandidate(candidateId: String) = candidateRepository.get(candidateId)
+    override fun getCandidate(candidateId: String) = candidateRepository.get(candidateId)
 
-    fun ignoreCandidate(candidateId: String) {
+    override fun ignoreCandidate(candidateId: String) {
         candidateRepository.ignore(candidateId)
         candidateNotifier.cancel(candidateId)
         PaymentCandidateEventBus.publish(
@@ -139,9 +135,9 @@ internal class PaymentDetectionNativeController(context: Context) {
         )
     }
 
-    fun beginAcceptance(candidateId: String) = candidateRepository.beginAcceptance(candidateId)
+    override fun beginAcceptance(candidateId: String) = candidateRepository.beginAcceptance(candidateId)
 
-    fun completeAcceptance(candidateId: String, acceptanceToken: String, edited: Boolean) {
+    override fun completeAcceptance(candidateId: String, acceptanceToken: String, edited: Boolean) {
         candidateRepository.completeAcceptance(
             candidateId = candidateId,
             acceptanceToken = acceptanceToken,
@@ -154,7 +150,7 @@ internal class PaymentDetectionNativeController(context: Context) {
         )
     }
 
-    fun recoverAcceptance(persistedTransactionIds: Set<String>) =
+    override fun recoverAcceptance(persistedTransactionIds: Set<String>) =
         candidateRepository.recoverAccepting(persistedTransactionIds).also { recovery ->
             recovery.completedCandidateIds.forEach { candidateId ->
                 candidateNotifier.cancel(candidateId)
@@ -171,7 +167,7 @@ internal class PaymentDetectionNativeController(context: Context) {
             }
         }
 
-    fun deleteAllCandidates(): Int {
+    override fun deleteAllCandidates(): Int {
         val deletedCount = candidateRepository.deleteAllForOwner()
         candidateNotifier.cancelAll()
         PaymentCandidateEventBus.publish(

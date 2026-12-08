@@ -28,6 +28,7 @@ object CandidateCleanupScheduler {
 
     @JvmStatic
     fun schedule(context: Context) {
+        PaymentDetectorSchedulerOwner.requireDefaultProcess(context)
         val work = PeriodicWorkRequestBuilder<CandidateCleanupWorker>(
             24,
             TimeUnit.HOURS,
@@ -41,6 +42,7 @@ object CandidateCleanupScheduler {
 
     @JvmStatic
     fun runSoon(context: Context) {
+        PaymentDetectorSchedulerOwner.requireDefaultProcess(context)
         val work = OneTimeWorkRequestBuilder<CandidateCleanupWorker>().build()
         WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
             STARTUP_WORK,

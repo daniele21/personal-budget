@@ -4,7 +4,6 @@ import android.app.ActivityManager
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
@@ -60,7 +59,7 @@ internal class NotificationAccessController(
         Context.MODE_PRIVATE,
     )
     private val currentListenerComponent =
-        ComponentName(context, AuraNotificationListenerServiceV2::class.java)
+        currentNotificationListenerComponent(context)
     private val legacyListenerComponent =
         ComponentName(context, AuraNotificationListenerService::class.java)
 
@@ -262,29 +261,6 @@ internal class NotificationAccessController(
             -> false
             else -> true
         }
-
-    /**
-     * Always opens the current V2 component. Existing installs that still have
-     * only the legacy listener grant therefore receive an explicit one-time
-     * path to a fresh OS filter configuration.
-     */
-    fun openSettings(): Boolean {
-        val detailIntent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
-            .putExtra(
-                Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
-                currentListenerComponent.flattenToString(),
-            )
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        val fallbackIntent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        val intent = when {
-            detailIntent.resolveActivity(context.packageManager) != null -> detailIntent
-            fallbackIntent.resolveActivity(context.packageManager) != null -> fallbackIntent
-            else -> return false
-        }
-        context.startActivity(intent)
-        return true
-    }
 
     private fun effectiveComponent(): ComponentName? =
         when (state().effectiveGeneration) {

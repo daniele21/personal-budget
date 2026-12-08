@@ -8,6 +8,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.Worker
 import androidx.work.WorkerParameters
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 class PaymentListenerRecoveryWorker(
@@ -52,26 +53,39 @@ object PaymentListenerRecoveryScheduler {
     private const val LEGACY_IMMEDIATE_WORK =
         "aura-payment-listener-recovery-immediate-v1"
 
+    private val reconciler = RecoveryScheduleReconciler(
+        Executors.newSingleThreadExecutor { work ->
+            Thread(work, "aura-recovery-scheduler").apply { isDaemon = true }
+        },
+    )
+
     @JvmStatic
     fun sync(context: Context) {
         val appContext = context.applicationContext
-        when (PaymentDetectorMaintenanceCommands(appContext).recoveryScheduling()) {
-            RecoverySchedulingDecision.PRESERVE_EXISTING -> return
-            RecoverySchedulingDecision.DISABLE -> {
-                cancelLegacy(appContext)
-                cancel(appContext)
-            }
-            RecoverySchedulingDecision.ENABLE -> {
-                cancelLegacy(appContext)
-                schedule(appContext)
-                // Do not cancel a pending recovery on each getStatus().
-                enqueueImmediate(appContext, ExistingWorkPolicy.KEEP)
-            }
-        }
+        PaymentDetectorSchedulerOwner.requireDefaultProcess(appContext)
+        reconciler.request(
+            read = { PaymentDetectorMaintenanceCommands(appContext).recoveryScheduling() },
+            apply = { decision ->
+                when (decision) {
+                    RecoverySchedulingDecision.PRESERVE_EXISTING -> Unit
+                    RecoverySchedulingDecision.DISABLE -> {
+                        cancelLegacy(appContext)
+                        cancelCurrent(appContext)
+                    }
+                    RecoverySchedulingDecision.ENABLE -> {
+                        cancelLegacy(appContext)
+                        schedule(appContext)
+                        // Do not cancel a pending recovery on each getStatus().
+                        enqueueImmediate(appContext, ExistingWorkPolicy.KEEP)
+                    }
+                }
+            },
+        )
     }
 
     @JvmStatic
     fun schedule(context: Context) {
+        PaymentDetectorSchedulerOwner.requireDefaultProcess(context)
         val work = PeriodicWorkRequestBuilder<PaymentListenerRecoveryWorker>(
             15,
             TimeUnit.MINUTES,
@@ -86,7 +100,10 @@ object PaymentListenerRecoveryScheduler {
     /** Explicit user repair can supersede a pending recovery. */
     @JvmStatic
     fun runSoon(context: Context) {
-        enqueueImmediate(context, ExistingWorkPolicy.REPLACE)
+        PaymentDetectorSchedulerOwner.requireDefaultProcess(context)
+        reconciler.runSerialized {
+            enqueueImmediate(context, ExistingWorkPolicy.REPLACE)
+        }
     }
 
     private fun enqueueImmediate(context: Context, policy: ExistingWorkPolicy) {
@@ -100,6 +117,11 @@ object PaymentListenerRecoveryScheduler {
 
     @JvmStatic
     fun cancel(context: Context) {
+        PaymentDetectorSchedulerOwner.requireDefaultProcess(context)
+        reconciler.invalidateAndRun { cancelCurrent(context) }
+    }
+
+    private fun cancelCurrent(context: Context) {
         WorkManager.getInstance(context.applicationContext).apply {
             cancelUniqueWork(PERIODIC_WORK)
             cancelUniqueWork(IMMEDIATE_WORK)
