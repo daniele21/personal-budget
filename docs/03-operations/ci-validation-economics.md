@@ -36,13 +36,15 @@ A passing LEAN result is not release proof.
 
 The selector is tested on every run with Node's native test runner,
 including a real temporary Git history with rename, stale base, dirty
-working tree and executable mode changes.
+working tree and executable mode changes. The explicit .node-check.mjs
+entry point is also executed by npm test before Vitest, including on Mac;
+it must not be discovered by the jsdom runner.
 Selected jobs run only if required. The existing Web regression and E2E
 check name remains as a strict aggregate; Selected validation gates
 checks all selected results and fails on missing/failed/cancelled gates.
 Existing Android check names and the workflow name remain stable.
 
-Browser tests are split into two independent Playwright shards with
+Browser tests are split into three independent Playwright shards with
 the same project matrix, assertions, retries, one worker per runner,
 and separate loopback servers. No test exclusion or timeouts changed.
 Browser binaries may use a lockfile/OS/architecture-keyed hosted cache;
@@ -71,4 +73,21 @@ No user data or production credentials are used.
 
 No production code, listener topology, Play release workflow or physical
 acceptance changes. The workflow/selector change itself requires FULL
-REMOTE_AUTOMATED validation including all existing gates and both shards.
+REMOTE_AUTOMATED validation including all existing gates and all three shards.
+
+## First comparative run (2026-12-08)
+
+#114 hosted 48174212092: three isolated shards ran 17 tests each;
+50 passed without retry, one passed on retry (transaction import close/reopen).
+Shard elapsed 180/232/218 seconds; regression 109s; aggregate 3s.
+Estimated Web critical path excluding queue/dispatch: 235s vs 528s (#112).
+API36 372s. This is not a reduction in total runner minutes.
+#113 hosted 48173830326: two shards 206/323s, both passed; selector
+passed but regression failed because Vitest discovered the node:test suite.
+Mac 48173871368 failed for the same reason. Fix ownership of test discovery,
+keep explicit Node test execution on both environments and adopt the measured
+three-shard configuration. Android instrumentation 72/72 passed, but the
+actual topology owner-logout scheduling assertion failed (CHECK_FAILED).
+No product code changed; cause of that separate failure is not established.
+Keep the gate unchanged and validate the new exact head. Do not equate
+success of #114 with proof that #113's selector works.
