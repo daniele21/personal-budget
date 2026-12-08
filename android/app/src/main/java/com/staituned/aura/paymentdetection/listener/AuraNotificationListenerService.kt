@@ -7,6 +7,8 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import com.staituned.aura.paymentdetection.data.CandidatePersistenceResult
 import com.staituned.aura.paymentdetection.data.PaymentCandidateRepository
+import com.staituned.aura.paymentdetection.data.PaymentDetectionPrivacyStore
+import com.staituned.aura.paymentdetection.data.NotificationOwnerStamp
 import com.staituned.aura.paymentdetection.data.PaymentDetectionSettingsStore
 import com.staituned.aura.paymentdetection.data.SupportedPaymentAppCatalog
 import com.staituned.aura.paymentdetection.domain.PaymentDetectionInput
@@ -28,11 +30,14 @@ abstract class BaseAuraNotificationListenerService :
     protected abstract val generation: PaymentListenerGeneration
 
     private val ruleEngine = PaymentRuleEngine()
+    private val privacyStore: PaymentDetectionPrivacyStore by lazy {
+        PaymentDetectionPrivacyStore(applicationContext)
+    }
     private val settingsStore: PaymentDetectionSettingsStore by lazy {
-        PaymentDetectionSettingsStore(applicationContext)
+        PaymentDetectionSettingsStore(applicationContext, privacyStore)
     }
     private val candidateRepository: PaymentCandidateRepository by lazy {
-        PaymentCandidateRepository(applicationContext)
+        PaymentCandidateRepository(applicationContext, privacyStore)
     }
     private val candidateNotifier: PaymentCandidateNotifier by lazy {
         PaymentCandidateNotifier(applicationContext)
@@ -156,7 +161,11 @@ abstract class BaseAuraNotificationListenerService :
             }
             return
         }
-        if (!settingsStore.isProcessingAllowed(notification.packageName)) {
+        val ownerStamp = if (supportedSource) currentOwnerStamp() else null
+        val admissionWindow = if (ownerStamp != null) {
+            runCatching { settingsStore.notificationAdmissionWindow(notification.packageName) }.getOrNull()
+        } else null
+        if (ownerStamp == null || admissionWindow == null || !settingsStore.isProcessingAllowed(notification.packageName)) {
             if (supportedSource) {
                 PaymentDetectionListenerRuntime.markCallbackRejectedBySettings()
             }
@@ -169,7 +178,7 @@ abstract class BaseAuraNotificationListenerService :
             generation,
             notification.postTime,
         )
-        enqueueNotification(notification)
+        enqueueNotification(notification, ownerStamp, admissionWindow)
     }
 
     override fun onNotificationRemoved(notification: StatusBarNotification) {
@@ -251,9 +260,23 @@ abstract class BaseAuraNotificationListenerService :
     private fun isEffectiveListener(): Boolean =
         accessController.effectiveGeneration() == generation
 
-    private fun enqueueNotification(notification: StatusBarNotification) {
+    private fun currentOwnerStamp(): NotificationOwnerStamp? =
+        runCatching { privacyStore.notificationOwnerStamp() }.getOrNull()
+
+    private fun enqueueNotification(
+        notification: StatusBarNotification,
+        ownerStamp: NotificationOwnerStamp,
+        admissionWindow: Long,
+    ) {
         val packageName = notification.packageName
-        gate.onNotificationPosted(packageName) {
+        val admission = ownerNotificationAdmission(
+            privacyStore,
+            settingsStore,
+            ownerStamp,
+            admissionWindow,
+            packageName,
+        )
+        gate.onNotificationPosted(packageName, admission) {
             PaymentNotificationEnvelopeReader.read(
                 notification = notification.notification,
                 postedAtEpochMillis = notification.postTime,
@@ -327,6 +350,7 @@ abstract class BaseAuraNotificationListenerService :
     private fun reconcileActiveNotifications(): PaymentListenerEndpointProbeResult {
         // A skipped snapshot is not a healthy listener probe. In particular, a
         // settings-storage error must never masquerade as successful recovery.
+        val ownerStamp = currentOwnerStamp() ?: return PaymentListenerEndpointProbeResult.SKIPPED_DISABLED
         val windowStartedAt = try {
             settingsStore.recoveryWindowStartedAt()
         } catch (_: RuntimeException) {
@@ -352,6 +376,7 @@ abstract class BaseAuraNotificationListenerService :
             .filter { it.postTime in floor..(now + MAX_CLOCK_SKEW_MS) }
             .filter { settingsStore.isProcessingAllowed(it.packageName) }
             .toList()
+        if (currentOwnerStamp() != ownerStamp) return PaymentListenerEndpointProbeResult.SKIPPED_DISABLED
         PaymentDetectionListenerRuntime.markActiveSnapshotRead(
             supportedNotifications.size,
             eligibleNotifications.size,
@@ -385,7 +410,7 @@ abstract class BaseAuraNotificationListenerService :
 
         selectedNotifications
             .sortedBy { it.postTime }
-            .forEach(::enqueueNotification)
+            .forEach { enqueueNotification(it, ownerStamp, windowStartedAt) }
 
         return if (missedCallbackRecovered) {
             PaymentListenerEndpointProbeResult.MISSED_CALLBACK_RECOVERED

@@ -22,7 +22,8 @@ import com.staituned.aura.paymentdetection.bridge.PaymentDetectionBridgeValidato
 import com.staituned.aura.paymentdetection.events.PaymentCandidateChange
 import com.staituned.aura.paymentdetection.events.PaymentCandidateEventBus
 import com.staituned.aura.paymentdetection.events.PaymentCandidateInvalidation
-import com.staituned.aura.paymentdetection.service.PaymentDetectionNativeController
+import com.staituned.aura.paymentdetection.service.DetectorEndpointStartup
+import com.staituned.aura.paymentdetection.service.PaymentDetectionNativeRoute
 import com.staituned.aura.paymentdetection.service.PaymentDetectionNativeEndpoint
 import com.staituned.aura.paymentdetection.service.PaymentDetectionSettingsUi
 
@@ -36,7 +37,9 @@ import com.staituned.aura.paymentdetection.service.PaymentDetectionSettingsUi
     ],
 )
 class PaymentDetectionPrivacyPlugin : Plugin() {
-    private lateinit var native: PaymentDetectionNativeEndpoint
+    private lateinit var nativeStartup: DetectorEndpointStartup<PaymentDetectionNativeEndpoint>
+    private val native: PaymentDetectionNativeEndpoint
+        get() = nativeStartup.get()
     private lateinit var settingsUi: PaymentDetectionSettingsUi
     private val bridgeMapper = PaymentDetectionBridgeMapper()
     private var invalidationSubscription: AutoCloseable? = null
@@ -53,17 +56,25 @@ class PaymentDetectionPrivacyPlugin : Plugin() {
     override fun load() {
         super.load()
         settingsUi = PaymentDetectionSettingsUi(context)
-        native = PaymentDetectionNativeController(context)
-        native.initialize()
+        val app = context.applicationContext
+        nativeStartup = DetectorEndpointStartup(
+            create = { PaymentDetectionNativeRoute.endpoint(app) },
+            initialize = PaymentDetectionNativeEndpoint::initialize,
+            requireWorker = PaymentDetectionNativeRoute::requireWorkerThread,
+        )
         PaymentCandidateEventBus.addListener(candidateChangeListener)
         invalidationSubscription = PaymentCandidateInvalidation.subscribe(context) {
             // The JS subscriber already treats every event as a full re-read.
             // Never fabricate a candidate ID for a remote invalidation.
             notifyListeners(CANDIDATE_CHANGED_EVENT, JSObject().put("reason", "updated"))
         }
+        // Capacitor 8.4.2 executes this on the same serial task handler as
+        // plugin methods. Keep load() free of synchronous detector/IPC work.
+        execute { runCatching { native } }
     }
 
     override fun handleOnDestroy() {
+        nativeStartup.close()
         invalidationSubscription?.close()
         invalidationSubscription = null
         PaymentCandidateEventBus.removeListener(candidateChangeListener)
@@ -111,7 +122,11 @@ class PaymentDetectionPrivacyPlugin : Plugin() {
 
     @PluginMethod
     fun getNotificationAccessStatus(call: PluginCall) {
-        call.resolve(notificationAccessJson())
+        try {
+            call.resolve(notificationAccessJson())
+        } catch (_: Exception) {
+            call.reject("Notification access status unavailable.", "ACCESS_STATUS_UNAVAILABLE")
+        }
     }
 
     @PluginMethod
@@ -134,17 +149,21 @@ class PaymentDetectionPrivacyPlugin : Plugin() {
 
     @PluginMethod
     fun listSupportedApps(call: PluginCall) {
-        val apps = native.listSupportedApps().map { availability ->
-            val app = availability.app
-            JSObject().apply {
-                put("id", app.id)
-                put("packageName", app.packageName)
-                put("displayName", app.displayName)
-                put("syntheticOnly", app.syntheticOnly)
-                put("installed", availability.installed)
+        try {
+            val apps = native.listSupportedApps().map { availability ->
+                val app = availability.app
+                JSObject().apply {
+                    put("id", app.id)
+                    put("packageName", app.packageName)
+                    put("displayName", app.displayName)
+                    put("syntheticOnly", app.syntheticOnly)
+                    put("installed", availability.installed)
+                }
             }
+            call.resolve(JSObject().put("apps", JSArray(apps)))
+        } catch (_: Exception) {
+            call.reject("Supported payment apps unavailable.", "SUPPORTED_APPS_UNAVAILABLE")
         }
-        call.resolve(JSObject().put("apps", JSArray(apps)))
     }
 
     @PluginMethod

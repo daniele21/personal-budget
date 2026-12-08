@@ -23,6 +23,9 @@ internal object PaymentDetectorStorageOwner {
     // Keep the current process until the migration is explicitly qualified.
     fun productionProcessName(context: Context): String = context.packageName
 
+    fun productionAuthority(context: Context): String =
+        "${context.packageName}.payment_detector"
+
     fun requireProductionProcess(context: Context) {
         if (Application.getProcessName() != productionProcessName(context)) {
             throw WrongPaymentDetectorStorageProcessException()
