@@ -22,6 +22,8 @@ import com.staituned.aura.paymentdetection.events.PaymentCandidateChange
 import com.staituned.aura.paymentdetection.events.PaymentCandidateEventBus
 import com.staituned.aura.paymentdetection.events.PaymentCandidateInvalidation
 import com.staituned.aura.paymentdetection.service.PaymentDetectionNativeController
+import com.staituned.aura.paymentdetection.service.PaymentDetectionNativeEndpoint
+import com.staituned.aura.paymentdetection.service.PaymentDetectionSettingsUi
 
 @CapacitorPlugin(
     name = "PaymentDetection",
@@ -33,7 +35,8 @@ import com.staituned.aura.paymentdetection.service.PaymentDetectionNativeControl
     ],
 )
 class PaymentDetectionPrivacyPlugin : Plugin() {
-    private lateinit var native: PaymentDetectionNativeController
+    private lateinit var native: PaymentDetectionNativeEndpoint
+    private lateinit var settingsUi: PaymentDetectionSettingsUi
     private val bridgeMapper = PaymentDetectionBridgeMapper()
     private var invalidationSubscription: AutoCloseable? = null
     private val candidateChangeListener: (PaymentCandidateChange) -> Unit = { change ->
@@ -48,6 +51,7 @@ class PaymentDetectionPrivacyPlugin : Plugin() {
 
     override fun load() {
         super.load()
+        settingsUi = PaymentDetectionSettingsUi(context)
         native = PaymentDetectionNativeController(context)
         native.initialize()
         PaymentCandidateEventBus.addListener(candidateChangeListener)
@@ -160,7 +164,7 @@ class PaymentDetectionPrivacyPlugin : Plugin() {
 
     @PluginMethod
     fun openNotificationAccessSettings(call: PluginCall) {
-        if (native.openNotificationAccessSettings()) {
+        if (settingsUi.openNotificationAccessSettings()) {
             call.resolve()
         } else {
             call.reject("Notification access settings unavailable.", "SETTINGS_UNAVAILABLE")
@@ -171,7 +175,7 @@ class PaymentDetectionPrivacyPlugin : Plugin() {
     fun repairNotificationListener(call: PluginCall) {
         try {
             if (!native.hasCurrentGrant()) {
-                if (native.openNotificationAccessSettings()) {
+                if (settingsUi.openNotificationAccessSettings()) {
                     call.resolve(notificationAccessJson())
                 } else {
                     call.reject(
@@ -194,7 +198,7 @@ class PaymentDetectionPrivacyPlugin : Plugin() {
 
     @PluginMethod
     fun openPaymentAlertSettings(call: PluginCall) {
-        if (native.openPaymentAlertSettings()) {
+        if (settingsUi.openPaymentAlertSettings()) {
             call.resolve()
         } else {
             call.reject("Payment alert settings unavailable.", "SETTINGS_UNAVAILABLE")

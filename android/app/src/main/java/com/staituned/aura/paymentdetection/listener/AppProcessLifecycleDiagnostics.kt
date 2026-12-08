@@ -1,13 +1,14 @@
 package com.staituned.aura.paymentdetection.listener
 
 import android.app.ActivityManager
+import android.app.Application
 import android.app.ApplicationExitInfo
 import android.content.Context
 import android.os.Process
 import android.os.SystemClock
 
 /**
- * Read-only Android process evidence for the currently installed Aura package.
+ * Read-only Android process evidence for the calling Aura process.
  *
  * OS exit history survives process restart; the listener's in-memory counters
  * do not. Neither a prior process exit nor a long-lived process proves that
@@ -32,6 +33,7 @@ internal object AppProcessLifecycleDiagnostics {
         val processAge = ageBucket(
             SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime(),
         )
+        val processName = Application.getProcessName()
         val lastExit = try {
             val manager = context.getSystemService(ActivityManager::class.java)
                 ?: return AppProcessLifecycleEvidence(processAge, "UNAVAILABLE", "UNAVAILABLE")
@@ -39,7 +41,7 @@ internal object AppProcessLifecycleDiagnostics {
                 context.packageName,
                 0,
                 MAX_OS_EXIT_RECORDS,
-            )?.firstOrNull { it.processName == context.packageName }
+            )?.firstOrNull { it.processName == processName }
         } catch (_: RuntimeException) {
             return AppProcessLifecycleEvidence(processAge, "UNAVAILABLE", "UNAVAILABLE")
         }

@@ -222,7 +222,11 @@ describe('Android security configuration', () => {
     expect(accessController).toContain('setComponentEnabledSetting');
     expect(accessController).toContain('COMPONENT_ENABLED_STATE_DISABLED');
     expect(accessController).toContain('synchronizeComponentLifecycle');
-    expect(accessController).toContain('AuraNotificationListenerServiceV2::class.java');
+    const listenerComponent = readProjectFile(
+      'android/app/src/main/java/com/staituned/aura/paymentdetection/listener/CurrentNotificationListenerComponent.kt',
+    );
+    expect(listenerComponent).toContain('AuraNotificationListenerServiceV2::class.java');
+    expect(accessController).toContain('currentNotificationListenerComponent(context)');
     expect(accessController).toContain('migrationRequired');
     const nativeController = readProjectFile(
       'android/app/src/main/java/com/staituned/aura/paymentdetection/service/PaymentDetectionNativeController.kt',
@@ -232,6 +236,21 @@ describe('Android security configuration', () => {
     expect(plugin).toContain('native.getStatusSettings()');
     expect(plugin).toContain('native.repairNotificationListener()');
     expect(nativeController).not.toContain('com.getcapacitor');
+    const endpoint = readProjectFile(
+      'android/app/src/main/java/com/staituned/aura/paymentdetection/service/PaymentDetectionNativeEndpoint.kt',
+    );
+    const settingsUi = readProjectFile(
+      'android/app/src/main/java/com/staituned/aura/paymentdetection/service/PaymentDetectionSettingsUi.kt',
+    );
+    expect(nativeController).toContain(': PaymentDetectionNativeEndpoint');
+    expect(plugin).toContain('private lateinit var native: PaymentDetectionNativeEndpoint');
+    expect(plugin).toContain('settingsUi.openNotificationAccessSettings()');
+    expect(plugin).toContain('settingsUi.openPaymentAlertSettings()');
+    expect(endpoint).not.toMatch(/fun openNotificationAccessSettings|fun openPaymentAlertSettings|import android\.content\.Intent|import com\.getcapacitor/);
+    expect(settingsUi).toContain('currentNotificationListenerComponent(context).flattenToString()');
+    expect(settingsUi).toContain('Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS');
+    expect(settingsUi).toContain('Application.getProcessName() == this.context.packageName');
+    expect(settingsUi).not.toMatch(/NotificationAccessController\(|PaymentDetectionPrivacyStore|PaymentDetectionSettingsStore|PaymentCandidateRepository/);
     expect(plugin).not.toMatch(/PaymentCandidateRepository|PaymentDetectionPrivacyStore|PaymentDetectionSettingsStore/);
     expect(plugin).toContain('repairNotificationListener');
     expect(plugin).toContain('listenerAccessUpgradeRequired');
@@ -253,6 +272,17 @@ describe('Android security configuration', () => {
     expect(cleanupWorker).not.toMatch(/PaymentCandidateRepository|PaymentDetectionPrivacyStore/);
     expect(recoveryWorker).toContain('PaymentDetectorMaintenanceCommands(applicationContext).recoverListener()');
     expect(recoveryWorker).toContain('PaymentDetectorMaintenanceCommands(appContext).recoveryScheduling()');
+    expect(recoveryWorker).toContain('reconciler.request(');
+    expect(recoveryWorker).toContain('reconciler.invalidateAndRun { cancelCurrent(context) }');
+    expect(recoveryWorker).toContain('PaymentDetectorSchedulerOwner.requireDefaultProcess(appContext)');
+    expect(cleanupWorker).toContain('PaymentDetectorSchedulerOwner.requireDefaultProcess(context)');
+    const schedulingReconciler = readProjectFile(
+      'android/app/src/main/java/com/staituned/aura/paymentdetection/service/RecoveryScheduleReconciler.kt',
+    );
+    expect(schedulingReconciler).toContain('request.generation == generation');
+    expect(schedulingReconciler).toContain('pending = Request(++generation, read, apply)');
+    expect(schedulingReconciler).toContain('pending = null');
+    expect(schedulingReconciler).toContain('RecoverySchedulingDecision.PRESERVE_EXISTING');
     expect(cleanupWorker).toContain('PaymentDetectorMaintenanceCommands(applicationContext).cleanupCandidates()');
     expect(cleanupWorker).toContain('CandidateCleanupOutcome.UNAVAILABLE -> Result.retry()');
     expect(maintenanceCommands).toContain('PaymentListenerRecoveryCoordinator(context).recoverNow()');
