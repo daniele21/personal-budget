@@ -185,7 +185,7 @@ internal object PaymentDetectorResponseProbe {
 
     private fun fixtureId(index: Int) = index.toString(16).padStart(24, '0')
 
-    fun candidateFixture(): List<PaymentCandidateRecord> = List(4096) { index ->
+    fun candidateFixture(count: Int = 4096): List<PaymentCandidateRecord> = List(count) { index ->
         PaymentCandidateRecord(
             id = fixtureId(index),
             sourceAppId = "aura-synthetic-source",

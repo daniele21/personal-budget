@@ -2,20 +2,23 @@ package com.staituned.aura.paymentdetection.ipc
 
 import android.app.Application
 import android.content.Context
+import com.staituned.aura.paymentdetection.data.AcceptanceRecoveryResult
+import com.staituned.aura.paymentdetection.data.PaymentCandidateRecord
 import com.staituned.aura.paymentdetection.data.CandidateStatus
 import com.staituned.aura.paymentdetection.data.NativePurgeReason
 import com.staituned.aura.paymentdetection.data.PaymentCandidateRepository
 import com.staituned.aura.paymentdetection.data.PaymentDetectionPrivacyStore
 import com.staituned.aura.paymentdetection.domain.PaymentDetectionResult
 import com.staituned.aura.paymentdetection.domain.PaymentMatchTier
+import com.staituned.aura.paymentdetection.service.PaymentDetectorBulkEndpoint
 
 /**
  * Debug-only storage command boundary. The transport provider cannot choose
  * a namespace, database, owner, source or arbitrary repository operation.
  * All operations require the actual isolated probe process and share the
- * listener's lock. Only counts and a fixed fixture's reservation ID escape.
+ * listener's lock. Bulk responses expose only synthetic records and IDs.
  */
-internal class SyntheticAcceptanceRecoveryCommands(context: Context) {
+internal class SyntheticAcceptanceRecoveryCommands(context: Context) : PaymentDetectorBulkEndpoint {
     private val context = context.applicationContext
 
     init {
@@ -48,6 +51,19 @@ internal class SyntheticAcceptanceRecoveryCommands(context: Context) {
         val recovery = repository.recoverAccepting(ids)
         Counts(recovery.completedCandidateIds.size, recovery.returnedToPendingCandidateIds.size)
     }
+
+    override fun listCandidates(): List<PaymentCandidateRecord> =
+        synchronized(PaymentDetectorIsolatedProbeState.lock) {
+            check(owner.hasActiveOwner())
+            // Fixed large fixture, not user data; exceed the old probe's 4 MiB limit.
+            PaymentDetectorResponseProbe.candidateFixture(16_384)
+        }
+
+    override fun recoverAcceptance(persistedTransactionIds: Set<String>): AcceptanceRecoveryResult =
+        synchronized(PaymentDetectorIsolatedProbeState.lock) {
+            check(owner.hasActiveOwner())
+            repository.recoverAccepting(persistedTransactionIds)
+        }
 
     fun state(): State? = synchronized(PaymentDetectorIsolatedProbeState.lock) {
         if (!owner.hasActiveOwner()) return@synchronized null

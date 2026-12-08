@@ -7,7 +7,7 @@ import java.nio.ByteOrder
 import java.util.UUID
 
 /**
- * Debug transport proof for a complete recovery request. Fixed-width UUIDs
+ * Private transport for a complete recovery request. Fixed-width UUIDs
  * avoid variable-length input and sending the full ID collection through
  * Binder. The receiver checks the whole payload before any future mutation.
  * Neither mapping nor descriptor is retained after a call.
@@ -21,7 +21,7 @@ internal object PaymentRecoveryIpcPayload {
     fun encode(values: Collection<String>): SharedMemory {
         val ids = PaymentRecoveryTransactionIds.normalize(values)
         val memory = SharedMemory.create(
-            "aura-recovery-probe",
+            "aura-recovery-ids",
             HEADER_BYTES + ID_BYTES * ids.size,
         )
         try {
