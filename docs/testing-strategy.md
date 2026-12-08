@@ -77,6 +77,16 @@ Cloud-backup changes require coverage for:
 - automatic fallback only when the normal newest-first recovery path encounters corruption;
 - version selection, date display, replacement confirmation, loading, empty, and error states.
 
+## Risk-selected CI preflight
+
+The hosted preflight selects gates through `.github/ci/select-validation.mjs`
+(see `.engineering/commands.json` and `docs/03-operations/ci-validation-economics.md`).
+For fresh `fix/**` candidates, only explicitly mapped historical docs or native
+test-only changes narrow; detector and embedded Web product changes preserve
+all existing gates. Unknown or stale scope, workflow/selector/build changes,
+`main` pushes and manual runs are FULL. Playwright runs in three isolated hosted
+shards with the same coverage; the source-owned Mac lane is unchanged.
+
 ## Regression Gate For Large Changes
 
 Run the full regression gate before considering a major change complete:
@@ -88,6 +98,7 @@ npm run test:regression
 This runs:
 
 - TypeScript check
+- Node validation-selector checks (explicit .node-check.mjs entry point)
 - all Vitest tests
 - production build
 
