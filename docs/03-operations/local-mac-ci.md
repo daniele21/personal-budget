@@ -15,24 +15,45 @@ a temporary self-signed key, a private SDK cache, job-owned dependency and
 Android user directories, two Gradle workers, and Playwright's own loopback
 Vite server. It never uses Play Console, a real signing key or ADB.
 
-| Gate | Mac lane |
-| --- | --- |
-| Web regression (TypeScript, Vitest, build, retirement guard) | Required |
-| Browser E2E (Chromium/WebKit + mobile) | Required |
-| Android JVM tests, Lint, instrumentation APK assembly | Required |
-| Android release readiness, minified bundle and signature smoke | Required |
-| API 36 instrumentation and listener recovery on emulator | Not run; hosted gate remains required |
+The default Mac profile is complementary, not a second full preflight.
+GitHub hosted remains the owner of all gates required by the repository
+selector, including full exact-main release preflight. The Mac provides
+additional platform evidence (Apple WebKit on macOS, Android test APK
+assembly with the ARM64 host toolchain).
 
-A Mac PASS covers only the four reported host gate markers on the exact source
-SHA. It does not imply instrumentation or release qualification. The hosted preflight may select risk gates and parallelize browser execution
-as documented in [CI validation economics](./ci-validation-economics.md).
-The Mac lane remains complete; do not use it to replace a required hosted
-emulator or full exact-main Play qualification gate without equivalent proof. No release artifact is
-published. The central source-token must have source-read and commit-status
-write permission for Aura; a successful dispatch is not a test result.
+| Gate | Hosted owner | Mac complementary | Mac full diagnostic |
+| --- | --- | --- | --- |
+| Web regression (TypeScript, Vitest, build, retirement guard) | Selected | Not run | Required |
+| Browser E2E (all four projects) | Selected | macOS WebKit and mobile-WebKit projects only | Required |
+| Android JVM tests and Lint | Selected | Not run | Required |
+| Debug instrumentation APK assembly | Emulator job | Required | Required |
+| Android release readiness, minified bundle and signature smoke | Selected | Not run | Required |
+| API 36 instrumentation and listener recovery on emulator | Selected | Not run | Not run |
+
+The source-owned script also supports the stronger `AURA_MAC_PROFILE=full`
+diagnostic override, with the old host checks unchanged. The existing
+central-direct request schema does not expose a profile override; the
+ordinary owner-authorized request uses complementary mode. Unknown profile
+values fail. Do not edit the central workflow or spoof the source identity
+to request a stronger mode; a future trusted central dispatch extension can
+expose the override if needed.
+
+A Mac PASS covers only the named gate markers and profile on the exact source
+SHA. `local-ci/mac` remains a supplemental status, not proof of hosted
+regression, emulator or release qualification. Any omitted duplicate gate
+is reported as NOT_RUN_HOSTED_OWNER, never PASS. Before integration inspect
+the successful selected hosted gates separately; missing required hosted
+evidence remains a blocker. No release artifact is published. The central
+source-token must have source-read and commit-status write permission for
+Aura; a successful dispatch is not a test result.
 
 For future emulator qualification use an isolated ARM64 API 36 virtual device
 and private ADB server, never a physical or pre-existing device. Check cleanup,
 resource use and host isolation before enabling that gate. Do not remove the
 hosted test until parity is proven. Samsung A56 physical binding evidence
 remains separate from all synthetic CI.
+
+The hosted selector job also runs `mac-profile.node-check.mjs` against a
+disposable Git fixture with mocked toolchain commands: both profiles, unknown
+profile, failure propagation and cleanup. This is control-flow coverage, not
+actual macOS build/browser evidence.

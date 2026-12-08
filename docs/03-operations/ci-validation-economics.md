@@ -60,9 +60,11 @@ No user data or production credentials are used.
   measured file durations without changing coverage.
 - Use evidence-linked narrower product mappings only after proving direct
   consumer and critical-journey coverage; do not infer them from suffixes.
-- Mac remains the existing complete independent host lane. A complementary
-  profile or cache optimization requires explicit gate parity, trusted
-  central dispatch and isolation review. No cache changes on personal Mac.
+- Mac complementary profile is introduced separately (see local-mac-ci.md).
+  Hosted retains all selected gates; Mac adds Apple WebKit and ARM64
+  instrumentation APK assembly. Compare elapsed time and platform coverage.
+  Safe dependency caches remain a separate change; no changes to personal
+  Mac caches in this slice.
 - Do not change main trigger or reuse merge-tree evidence yet. Release
   coupling must first be addressed (exact tree/base/gates and monotonic
   versionCode), including direct-push fallback and release-grade proof.
@@ -91,3 +93,22 @@ actual topology owner-logout scheduling assertion failed (CHECK_FAILED).
 No product code changed; cause of that separate failure is not established.
 Keep the gate unchanged and validate the new exact head. Do not equate
 success of #114 with proof that #113's selector works.
+
+## Complementary Mac lane
+
+The exact #113 candidate passed hosted FULL in 441 seconds, and all host
+checks on Mac in 423 seconds (48175763904 / 48175800550). Preserve the
+hosted workflow and the full exact-main release consumer unchanged. On the
+owner-authorized Mac, avoid repeating Linux's regression, Chromium E2E,
+JVM/lint and R8 checks by default; retain Apple WebKit (desktop/mobile
+projects) and ARM64 test APK assembly as platform-specific supplemental
+evidence. The full host diagnostic mode remains in the source script.
+No change to the central request/checkout/status authority, temporary
+workspace, synthetic credentials, cleanup, SDK or dependency cache policy.
+No skipped gate is marked passed. FULL / REMOTE_AUTOMATED validation for
+this CI machinery change requires the complete hosted workflow plus the
+actual complementary Mac lane. Measure before claiming time savings.
+
+The hosted selector job includes a three-case shell control-flow fixture
+for complementary/full/invalid/failure paths and temporary cleanup. Actual
+Mac evidence remains required separately.

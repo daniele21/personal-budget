@@ -44,7 +44,7 @@ jobs:
         with:
           node-version: "22"
       - name: Test validation selector
-        run: node --test .github/ci/select-validation.node-check.mjs
+        run: node --test .github/ci/select-validation.node-check.mjs .github/ci/mac-profile.node-check.mjs
       - name: Select exact candidate gates
         id: select
         shell: bash
