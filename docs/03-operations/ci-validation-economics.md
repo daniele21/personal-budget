@@ -63,11 +63,12 @@ No user data or production credentials are used.
 - Mac complementary profile is introduced separately (see local-mac-ci.md).
   Hosted retains all selected gates; Mac adds Apple WebKit and ARM64
   instrumentation APK assembly. Compare elapsed time and platform coverage.
-  Safe dependency caches remain a separate change; no changes to personal
-  Mac caches in this slice.
-- Do not change main trigger or reuse merge-tree evidence yet. Release
-  coupling must first be addressed (exact tree/base/gates and monotonic
-  versionCode), including direct-push fallback and release-grade proof.
+  Persistent download caching is introduced in the consolidated follow-up;
+  see local-mac-ci.md for exact isolation, retention and cold fallback.
+- Main still triggers a lightweight exact-source preflight; full candidate
+  evidence may be reused only after strict same-tree/base and job verification.
+  Direct pushes, missing or incomplete proof still execute FULL. Preserve
+  the exact-main run number for monotonic Play versionCode.
 - Future draft/ready cadence and full machine-readable standard adoption
   are separate changes; push-based fix/** remains the operational remote
   fallback for the currently connected agent. No required-check policy
@@ -133,3 +134,40 @@ package provenance are established. FULL / REMOTE_AUTOMATED for workflow
 change; actual Android instrumentation and all recovery scenarios required.
 #115 complementary Mac: 197s versus 423s (#113), -53.4%, with 17/17 WebKit
 and ARM64 test APK passed; hosted FULL retained.
+
+## Consolidated CI candidate (one remote validation)
+
+#116 hosted Android 501s vs #115 551s, with readiness wait 1s after APK
+precompile, 142/145 Gradle tasks up-to-date in connected execution, 72 tests
+and seven topology cases passed. SDK install 41s vs 118s; boot+compile+test
+270s vs 266s. No isolated speedup from overlap alone. Avoid enabling a large
+system image cache without positive measured transfer economics: GitHub
+branch-scoped caches saved on fix branches are not reusable by sibling
+branches; a default-main seed would require a full run. Measure installed
+image size, revision and provisioning duration in the same final workflow, keep
+fresh SDK verification and no AVD snapshots. No cache of APKs or emulator
+state. SDK persistent cache decision: defer unless measured benefit justifies it.
+
+Mac: persistent npm download/browser cache, no Gradle home reuse; see
+local-mac-ci.md. Cold run and fixture tests are not a warm real-host benchmark.
+
+Post-merge: require same-repository fix branch, unique merged squash PR,
+main push previous SHA equal to single parent, candidate tree identical,
+exact base and run-attempt identity artifact, same environment contract,
+all five concrete gates and all ten jobs with required successful steps,
+completed before merge. Main workflow still selects FULL; reuse skips only
+expensive jobs with explicit proof, verifies skipped results and records
+candidate identity and reuse JSON artifacts plus run link in summary. Any
+missing/expired/malformed proof, API failure, stale base, direct push,
+manual run, partial gate set or failed attempt defaults to execution. No
+chain of reused evidence: only actual fix-branch full-gate runs eligible.
+Google Play continues to require the exact main push run; its run number
+still determines versionCode and main branch is now explicitly filtered.
+This does not waive protected signing, physical A56 or release obligations.
+Live post-merge reuse is not proven until a qualifying merge occurs.
+
+Scope benchmark: temporary Git fixtures exercise LEAN/SCOPED/STRONG/FULL
+and elapsed selector time within the same final workflow. Critical-path
+estimates use #116 job durations, not separately executed narrowed CI runs.
+The final candidate changes global validation machinery: FULL is mandatory.
+No intermediate fix-branch pushes or separate benchmark CI runs.

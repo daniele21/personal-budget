@@ -136,7 +136,7 @@
       "profile",
       "e2e_environment"
     ],
-    "post_merge_tree_equivalent_reuse_allowed": false,
+    "post_merge_tree_equivalent_reuse_allowed": true,
     "post_merge_tree_reuse_requires_same_target_base": true,
     "direct_push_without_equivalent_evidence_must_validate": true,
     "trusted_requesters_only": true,
@@ -144,7 +144,7 @@
     "execution_job_write_credentials": false,
     "report_result_to_pr": false,
     "weaker_profile_override_supported": false,
-    "automatic_evidence_reuse_implemented": false,
+    "automatic_evidence_reuse_implemented": true,
     "automatic_missing_gate_dispatch_implemented": false,
     "mac_supplemental": {
       "status_context": "local-ci/mac",
@@ -157,8 +157,22 @@
       ],
       "full_host_diagnostic_supported_by_source_script": true,
       "central_profile_override_supported": false,
-      "report_profile_and_exact_source": true
-    }
+      "report_profile_and_exact_source": true,
+      "persistent_download_cache": {
+        "namespace": "~/Library/Caches/aura-local-ci/dependencies-v1",
+        "contents": [
+          "npm-cacache",
+          "playwright-browsers"
+        ],
+        "max_age_days": 14,
+        "max_kib_after_success": 2097152,
+        "gradle_home_persistent": false,
+        "optional_cold_fallback": true
+      }
+    },
+    "post_merge_reuse_policy": "same-repository squash, identical tree/base, exact attempt identity artifact and all full-gate jobs/steps successful before merge; otherwise execute FULL",
+    "post_merge_reuse_artifact": "aura-preflight-identity-<run_attempt>",
+    "main_release_consumer": "exact main push run; executed or verified equivalent FULL; run_number unchanged"
   },
   "validation_economics": {
     "status": "recommended",

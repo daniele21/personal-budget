@@ -11,7 +11,7 @@ do not send fork or unreviewed PR code to the non-isolated host.
 `.github/ci/local-test.sh` uses Node 22, JDK 21 and an Aura-specific,
 checksum-pinned Android SDK bootstrap on macOS ARM64. It works in a disposable
 clone of the exact source SHA. It uses synthetic Firebase configuration and
-a temporary self-signed key, a private SDK cache, job-owned dependency and
+a temporary self-signed key, a private SDK cache, job-owned Gradle and
 Android user directories, two Gradle workers, and Playwright's own loopback
 Vite server. It never uses Play Console, a real signing key or ADB.
 
@@ -57,3 +57,24 @@ The hosted selector job also runs `mac-profile.node-check.mjs` against a
 disposable Git fixture with mocked toolchain commands: both profiles, unknown
 profile, failure propagation and cleanup. This is control-flow coverage, not
 actual macOS build/browser evidence.
+
+## Persistent download cache
+
+Only the owner-authorized macOS ARM64 lane may use the private
+`~/Library/Caches/aura-local-ci/dependencies-v1` namespace. It stores npm
+content-addressed download cache and Playwright browser downloads, keyed by
+package-lock digest, exact Node version, architecture and Darwin release.
+Cache activation additionally requires all resolved packages to use the public
+npm registry with integrity fields; private/linked dependencies fall back cold.
+One owned generation, 14-day expiry, 2 GiB maximum after each successful
+run. The job still performs npm ci and Playwright install; npm configuration,
+logs, signing, generated assets, Gradle home and Android device/user state
+remain disposable. No other project's cache or user's normal SDK is touched.
+The cache lock is exclusive and held through cleanup. A busy or unsafe cache
+falls back to cold private scratch, without deleting another run's lock or
+following a symlink; an interrupted lock is not stolen. Failed gates discard
+the owned cache generation; successful runs keep it within budget. The
+first real run measures cold initialization only; warm benefit is not proven.
+No persistent Gradle home/cache yet: build metadata and executable init
+state need separate provenance/isolation review. Cache fixtures cover cold,
+warm, key rotation, lock ownership, expiry and symlink rejection.

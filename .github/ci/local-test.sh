@@ -36,9 +36,13 @@ echo "AURA_MAC_PROFILE $profile"
 # A disposable clone keeps generated assets, credentials, signing files and
 # untracked files out of the reused central checkout and the user's home.
 scratch="$(mktemp -d "$RUNNER_TEMP/aura-ci.XXXXXXXX")"
+cache=""
 cleanup() {
   result=$?
   trap - EXIT
+  if [[ -n "$cache" ]]; then
+    node "$scratch/source/.github/ci/mac-cache.mjs" release "$scratch" "$result" || true
+  fi
   rm -rf -- "$scratch" || result=1
   exit "$result"
 }
@@ -52,6 +56,8 @@ git checkout --detach "$SOURCE_SHA"
 export CI=true
 export npm_config_cache="$scratch/npm"
 export npm_config_userconfig="$scratch/npmrc"
+export npm_config_globalconfig="$scratch/npm-globalrc"
+export npm_config_registry=https://registry.npmjs.org/
 export PLAYWRIGHT_BROWSERS_PATH="$scratch/browsers"
 export GRADLE_USER_HOME="$scratch/gradle"
 export ANDROID_USER_HOME="$scratch/android-user"
@@ -75,7 +81,7 @@ export VITE_ANDROID_FIREBASE_STORAGE_BUCKET=aura-ci-debug.invalid
 export VITE_ANDROID_FIREBASE_MESSAGING_SENDER_ID=100000000001
 export VITE_ANDROID_FIREBASE_APP_ID=1:100000000001:web:0000000000000000
 export VITE_ANDROID_FIRESTORE_DATABASE_ID='(default)'
-unset GOOGLE_APPLICATION_CREDENTIALS FIREBASE_TOKEN
+unset GOOGLE_APPLICATION_CREDENTIALS FIREBASE_TOKEN NPM_TOKEN NODE_AUTH_TOKEN
 unset AURA_ANDROID_UPLOAD_STORE_FILE AURA_ANDROID_UPLOAD_STORE_PASSWORD AURA_ANDROID_UPLOAD_KEY_ALIAS AURA_ANDROID_UPLOAD_KEY_PASSWORD
 
 node <<'NODE'
@@ -103,6 +109,16 @@ for (const variant of ['debug', 'release']) {
 }
 NODE
 
+# Cache only public dependency downloads, never the job-owned workspace,
+# config, npm logs, Gradle user home or signing material.
+if [[ -f .github/ci/mac-cache.mjs && -f package-lock.json ]]; then
+  cache="$(node .github/ci/mac-cache.mjs prepare "$scratch")"
+  if [[ -n "$cache" ]]; then
+    mkdir -p "$npm_config_cache"
+    ln -s "$cache/npm-cacache" "$npm_config_cache/_cacache"
+    export PLAYWRIGHT_BROWSERS_PATH="$cache/browsers"
+  fi
+fi
 npm ci --no-audit --no-fund
 if [[ "$profile" == full ]]; then
   npm run test:regression
