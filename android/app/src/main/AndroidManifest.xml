@@ -85,6 +85,11 @@
         <receiver
             android:name=".paymentdetection.notification.PaymentCandidateActionReceiver"
             android:exported="false" />
+
+        <!-- Explicit same-app scheduling hints; remains in the default process. -->
+        <receiver
+            android:name=".paymentdetection.service.PaymentDetectorScheduleSignalReceiver"
+            android:exported="false" />
     </application>
 
     <!-- Permissions -->

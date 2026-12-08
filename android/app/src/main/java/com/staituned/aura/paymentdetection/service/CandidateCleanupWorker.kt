@@ -15,7 +15,7 @@ class CandidateCleanupWorker(
     workerParameters: WorkerParameters,
 ) : Worker(appContext, workerParameters) {
     override fun doWork(): Result =
-        when (PaymentDetectorMaintenanceCommands(applicationContext).cleanupCandidates()) {
+        when (PaymentDetectorMaintenanceRoute.endpoint(applicationContext).cleanupCandidates()) {
             CandidateCleanupOutcome.COMPLETED -> Result.success()
             CandidateCleanupOutcome.UNAVAILABLE -> Result.retry()
             CandidateCleanupOutcome.FAILED -> Result.failure()
