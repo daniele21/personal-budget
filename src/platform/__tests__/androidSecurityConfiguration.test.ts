@@ -416,10 +416,14 @@ describe('Android security configuration', () => {
     const bounded = readProjectFile(
       'android/app/src/main/java/com/staituned/aura/paymentdetection/ipc/BoundedDetectorCall.kt',
     );
-    expect(client).toContain('acquireUnstableContentProviderClient(authority)');
-    expect(client).toContain('provider.exported || provider.grantUriPermissions');
-    expect(client).toContain('provider.applicationInfo.uid != app.applicationInfo.uid');
-    expect(client).toContain('Looper.myLooper() == Looper.getMainLooper()');
+    const connection = readProjectFile(
+      'android/app/src/main/java/com/staituned/aura/paymentdetection/ipc/PrivateDetectorConnection.kt',
+    );
+    expect(connection).toContain('acquireUnstableContentProviderClient(authority)');
+    expect(connection).toContain('provider.exported || provider.grantUriPermissions');
+    expect(connection).toContain('provider.applicationInfo.uid != app.applicationInfo.uid');
+    expect(connection).toContain('Looper.myLooper() == Looper.getMainLooper()');
+    expect(client).toContain('PrivateDetectorConnection(context, authority, detectorProcess, bounded)');
     expect(client).toContain('RecoverySchedulingDecision.PRESERVE_EXISTING');
     expect(client).toContain('CandidateCleanupOutcome.UNAVAILABLE');
     expect(client).not.toMatch(/PaymentCandidateRepository|PaymentDetectionPrivacyStore|PaymentDetectionSettingsStore/);
@@ -428,6 +432,28 @@ describe('Android security configuration', () => {
     expect(bounded).toContain('ArrayBlockingQueue<Runnable>(1)');
     expect(bounded).toContain('task.get(timeoutMillis, TimeUnit.MILLISECONDS)');
     expect(bounded).toContain('executor.remove(task)');
+  });
+
+  it('streams complete bulk responses through a private bounded pipe without replay', () => {
+    const root = 'android/app/src/main/java/com/staituned/aura/paymentdetection/ipc/';
+    const protocol = readProjectFile(root + 'PaymentDetectorBulkProtocol.kt');
+    const client = readProjectFile(root + 'PaymentDetectorBulkIpcClient.kt');
+    const frames = readProjectFile(root + 'PaymentDetectorBulkFrames.kt');
+    const pipe = readProjectFile(root + 'DeadlineDetectorPipe.kt');
+    expect(protocol).toContain('Binder.getCallingUid() != Process.myUid()');
+    expect(protocol.indexOf('slot.tryAcquire()')).toBeLessThan(protocol.indexOf('owner.recoverAcceptance(ids)'));
+    expect(protocol).toContain('PaymentRecoveryIpcPayload::decode');
+    expect(protocol).toContain('destination.use');
+    expect(client).toContain('ParcelFileDescriptor.createPipe()');
+    expect(client).toContain('reader.use');
+    expect(client).toContain('writer.use');
+    expect(client).toContain('PrivateDetectorConnection');
+    expect(client).not.toMatch(/PaymentCandidateRepository|PaymentDetectionPrivacyStore|retry/);
+    expect(frames).toContain('input.readInt() == END_MAGIC && input.read() == -1');
+    expect(frames).not.toMatch(/MAX_RECORDS|MAX_BYTES|List\(count\)|take\(/);
+    expect(pipe).toContain('OsConstants.S_ISFIFO');
+    expect(pipe).toContain('OsConstants.O_NONBLOCK');
+    expect(pipe).toContain('Os.poll');
   });
 
   it('keeps listener recovery verification emulator-only and redacted', () => {

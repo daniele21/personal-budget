@@ -1,6 +1,5 @@
 package com.staituned.aura.paymentdetection.service
 
-import com.staituned.aura.paymentdetection.data.AcceptanceRecoveryResult
 import com.staituned.aura.paymentdetection.data.AcceptanceReservation
 import com.staituned.aura.paymentdetection.data.NativePurgeReason
 import com.staituned.aura.paymentdetection.data.PaymentCandidateRecord
@@ -15,7 +14,7 @@ import com.staituned.aura.paymentdetection.listener.PaymentListenerDiagnosticsSn
  * controller is the current implementation; a remote implementation must
  * preserve all results and error semantics, including uncertain mutations.
  */
-internal interface PaymentDetectionNativeEndpoint {
+internal interface PaymentDetectionNativeEndpoint : PaymentDetectorBulkEndpoint {
     fun initialize()
 
     fun registerOwner(firebaseUid: String)
@@ -43,8 +42,6 @@ internal interface PaymentDetectionNativeEndpoint {
 
     fun processEvidence(): AppProcessLifecycleEvidence
 
-    fun listCandidates(): List<PaymentCandidateRecord>
-
     fun getCandidate(candidateId: String): PaymentCandidateRecord
 
     fun ignoreCandidate(candidateId: String)
@@ -52,8 +49,6 @@ internal interface PaymentDetectionNativeEndpoint {
     fun beginAcceptance(candidateId: String): AcceptanceReservation
 
     fun completeAcceptance(candidateId: String, acceptanceToken: String, edited: Boolean)
-
-    fun recoverAcceptance(persistedTransactionIds: Set<String>): AcceptanceRecoveryResult
 
     fun deleteAllCandidates(): Int
 }

@@ -1,0 +1,75 @@
+package com.staituned.aura.paymentdetection.ipc
+
+import android.content.Context
+import android.os.Bundle
+import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import com.staituned.aura.paymentdetection.data.AcceptanceRecoveryResult
+import com.staituned.aura.paymentdetection.data.CandidatePayloadUnavailableException
+import com.staituned.aura.paymentdetection.data.PaymentCandidateRecord
+import com.staituned.aura.paymentdetection.data.PaymentRecoveryTransactionIds
+import com.staituned.aura.paymentdetection.service.PaymentDetectorBulkEndpoint
+import java.io.BufferedInputStream
+import java.io.DataInputStream
+
+internal class DetectorBulkUnavailableException : IllegalStateException("Detector bulk response unavailable.")
+
+/** Same local contract as the production controller, no partial result or local fallback. */
+internal class PaymentDetectorBulkIpcClient(
+    context: Context,
+    authority: String,
+    detectorProcess: String,
+) : PaymentDetectorBulkEndpoint {
+    private val connection = PrivateDetectorConnection(context, authority, detectorProcess, BoundedDetectorCall(30_000L))
+
+    private data class Response<T>(val status: String, val value: T? = null)
+
+    override fun listCandidates(): List<PaymentCandidateRecord> =
+        call(PaymentDetectorBulkProtocol.LIST, null, PaymentDetectorBulkFrames::readCandidates)
+
+    override fun recoverAcceptance(persistedTransactionIds: Set<String>): AcceptanceRecoveryResult =
+        call(
+            PaymentDetectorBulkProtocol.RECOVER,
+            PaymentRecoveryTransactionIds.normalize(persistedTransactionIds),
+            PaymentDetectorBulkFrames::readRecovery,
+        )
+
+    private fun <T : Any> call(
+        method: String,
+        ids: Set<String>?,
+        decode: (DataInputStream) -> T,
+    ): T {
+        val result = connection.call operation@{ remote ->
+            val deadline = SystemClock.elapsedRealtime() + PaymentDetectorBulkProtocol.PIPE_DEADLINE_MS
+            val (reader, writer) = ParcelFileDescriptor.createPipe()
+            reader.use { readEnd ->
+                val reply = writer.use { writeEnd ->
+                    val payload = ids?.let(PaymentRecoveryIpcPayload::encode)
+                    try {
+                        remote.call(method, null, Bundle().apply {
+                            putInt("version", PaymentDetectorBulkProtocol.VERSION)
+                            putParcelable("response", writeEnd)
+                            payload?.let { putParcelable("payload", it) }
+                        })
+                    } finally {
+                        payload?.close()
+                    }
+                }
+                if (reply == null || reply.keySet() != setOf("version", "status") ||
+                    reply.getInt("version", -1) != PaymentDetectorBulkProtocol.VERSION
+                ) return@operation Response<T>("UNAVAILABLE")
+                val status = reply.getString("status") ?: "UNAVAILABLE"
+                if (status != "OK") return@operation Response<T>(status)
+                val pipe = DeadlineDetectorPipe(readEnd.fileDescriptor, deadline, writing = false)
+                val stream = DataInputStream(BufferedInputStream(pipe.input(), 16 * 1024))
+                Response("OK", decode(stream))
+            }
+        } ?: throw DetectorBulkUnavailableException()
+        return when (result.status) {
+            "OK" -> result.value ?: throw DetectorBulkUnavailableException()
+            "STORAGE_UNAVAILABLE" -> throw CandidatePayloadUnavailableException()
+            "INVALID_REQUEST" -> throw IllegalArgumentException("Invalid detector bulk request.")
+            else -> throw DetectorBulkUnavailableException()
+        }
+    }
+}

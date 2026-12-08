@@ -37,6 +37,11 @@ class PaymentDetectorIpcProbeProvider : ContentProvider() {
                 }
             }
         }
+        if (PaymentDetectorBulkProtocol.recognizes(method)) {
+            return PaymentDetectorBulkProtocol.respond(method, arg, extras) {
+                SyntheticAcceptanceRecoveryCommands(checkNotNull(context).applicationContext)
+            }
+        }
         // Fixed synthetic response fixtures, no storage or real payment data.
         if (method == "candidateResponseProbe" || method == "recoveryResponseProbe") {
             return PaymentDetectorResponseProbe.respond(method, arg, extras, ::reply)
