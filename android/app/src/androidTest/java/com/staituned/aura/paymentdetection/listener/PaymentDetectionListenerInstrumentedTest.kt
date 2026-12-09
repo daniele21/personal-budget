@@ -326,6 +326,11 @@ class PaymentDetectionListenerInstrumentedTest {
         val privacyStore = PaymentDetectionPrivacyStore(context)
         val settingsStore = PaymentDetectionSettingsStore(context, privacyStore)
         resetListenerGrants()
+        shell("am force-stop $SYNTHETIC_PACKAGE")
+        waitUntil("previous listener endpoints retired") {
+            !PaymentDetectionListenerRuntime.isConnected(PaymentListenerGeneration.CURRENT) &&
+                !PaymentDetectionListenerRuntime.isConnected(PaymentListenerGeneration.LEGACY)
+        }
         privacyStore.purge(NativePurgeReason.LOCAL_RESET)
         privacyStore.registerOwner("synthetic-listener-migration-owner")
         settingsStore.updateSettings(true, setOf(SYNTHETIC_PACKAGE))
@@ -374,22 +379,41 @@ class PaymentDetectionListenerInstrumentedTest {
                 )
             }
 
+            // No synthetic event is posted until the legacy endpoint is gone.
+            assertEquals("No prior selected callbacks", 0,
+                PaymentDetectionListenerRuntime.diagnosticsSnapshot().selectedCallbacks)
+            assertEquals("No prior accepted envelopes", 0,
+                PaymentDetectionListenerRuntime.acceptedEnvelopeCount())
+
             postSyntheticNotification()
-            waitUntil("single V2 callback after migration") {
-                PaymentDetectionListenerRuntime.acceptedEnvelopeCount() >= 1
+            waitUntil("selected V2 posted callback after migration") {
+                PaymentDetectionListenerRuntime.diagnosticsSnapshot().selectedCallbacks >= 1
             }
-            waitUntil("single V2 exact match after migration") {
-                PaymentDetectionListenerRuntime.detectedCount(
-                    PaymentMatchTier.EXACT,
-                ) >= 1
+            waitUntil("single candidate and alert after migration") {
+                val snapshot = PaymentDetectionListenerRuntime.diagnosticsSnapshot()
+                snapshot.createdCandidates >= 1 && snapshot.postedAlerts >= 1
             }
             Thread.sleep(500)
-            assertEquals(1, PaymentDetectionListenerRuntime.acceptedEnvelopeCount())
-            assertEquals(
-                1,
-                PaymentDetectionListenerRuntime.detectedCount(PaymentMatchTier.EXACT),
-            )
-            assertEquals(1, PaymentDetectionListenerRuntime.persistedCandidateCount())
+            val snapshot = PaymentDetectionListenerRuntime.diagnosticsSnapshot()
+            val evidence = "Migration counters: $snapshot"
+            // Posted callbacks and active-snapshot replays are separate
+            // inputs. A snapshot can finish before the real posted callback;
+            // both are allowed to reach the existing technical upsert.
+            // Never confuse extra replay work with a second posted callback.
+            assertEquals(evidence, 1, snapshot.selectedCallbacks)
+            assertEquals(evidence, 1, snapshot.createdCandidates)
+            assertEquals(evidence, 1, snapshot.postedAlerts)
+            assertEquals(evidence, 0, snapshot.processingFailures)
+            assertEquals(evidence, 0, snapshot.reviewMatches)
+            assertEquals(evidence, 0, snapshot.ignoredMatches)
+            assertEquals(evidence, snapshot.processedEnvelopes, snapshot.exactMatches)
+            assertEquals(evidence, snapshot.processedEnvelopes,
+                snapshot.createdCandidates + snapshot.updatedCandidates + snapshot.suppressedDuplicates)
+            assertTrue(evidence, snapshot.processedEnvelopes in 1..(1 + snapshot.activeNotificationReplays))
+            assertEquals("One actual pending candidate; $evidence", 1,
+                com.staituned.aura.paymentdetection.data.PaymentCandidateRepository(context, privacyStore).listPending().size)
+            assertFalse("Legacy endpoint must remain retired; $evidence",
+                PaymentDetectionListenerRuntime.isConnected(PaymentListenerGeneration.LEGACY))
         } finally {
             resetListenerGrants()
             shell("am force-stop $SYNTHETIC_PACKAGE")

@@ -108,7 +108,7 @@ jobs:
           workflow="internal-testing-preflight.yml"
 
           for attempt in $(seq 1 180); do
-            response="$(gh api -X GET               "repos/${GITHUB_REPOSITORY}/actions/workflows/${workflow}/runs"               -f head_sha="$source_sha"               -f event=push               -f per_page=20)"
+            response="$(gh api -X GET               "repos/${GITHUB_REPOSITORY}/actions/workflows/${workflow}/runs"               -f head_sha="$source_sha"               -f event=push               -f branch=main               -f per_page=20)"
             state="$(printf '%s' "$response" | python3 -c 'import json,sys; runs=json.load(sys.stdin).get("workflow_runs", []); r=runs[0] if runs else {}; print("{}|{}|{}|{}".format(r.get("id", "-"), r.get("run_number", "-"), r.get("status", "-"), r.get("conclusion", "-")))')"
             IFS='|' read -r run_id run_number status conclusion <<< "$state"
             if [[ "$run_id" == "-" ]]; then
@@ -129,7 +129,7 @@ jobs:
                 echo "Computed Android versionCode exceeds the Play limit." >&2
                 exit 1
               fi
-              echo "Internal testing preflight $run_id passed for exact source $source_sha"
+              echo "Internal testing preflight $run_id established FULL evidence for exact main source $source_sha (executed or verified equivalent)"
               echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
               echo "run_number=$run_number" >> "$GITHUB_OUTPUT"
               echo "version_code=$version_code" >> "$GITHUB_OUTPUT"

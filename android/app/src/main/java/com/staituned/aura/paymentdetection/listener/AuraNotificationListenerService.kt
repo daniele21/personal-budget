@@ -267,6 +267,7 @@ abstract class BaseAuraNotificationListenerService :
         notification: StatusBarNotification,
         ownerStamp: NotificationOwnerStamp,
         admissionWindow: Long,
+        isReplay: Boolean = false,
     ) {
         val packageName = notification.packageName
         val admission = ownerNotificationAdmission(
@@ -275,6 +276,17 @@ abstract class BaseAuraNotificationListenerService :
             ownerStamp,
             admissionWindow,
             packageName,
+            shouldProcess = {
+                // A posted callback or another snapshot may have finished
+                // while this snapshot was queued. Recheck under the owner
+                // storage serial, before reading any extras. Posted callbacks
+                // still admit in-place updates; no new event identity policy.
+                !isReplay || !PaymentDetectionListenerRuntime.wasNotificationProcessed(
+                    generation,
+                    notification.key,
+                    notification.postTime,
+                )
+            },
         )
         gate.onNotificationPosted(packageName, admission) {
             PaymentNotificationEnvelopeReader.read(
@@ -410,7 +422,7 @@ abstract class BaseAuraNotificationListenerService :
 
         selectedNotifications
             .sortedBy { it.postTime }
-            .forEach { enqueueNotification(it, ownerStamp, windowStartedAt) }
+            .forEach { enqueueNotification(it, ownerStamp, windowStartedAt, isReplay = true) }
 
         return if (missedCallbackRecovered) {
             PaymentListenerEndpointProbeResult.MISSED_CALLBACK_RECOVERED

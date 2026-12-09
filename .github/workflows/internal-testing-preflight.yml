@@ -29,7 +29,12 @@ jobs:
     name: Select validation gates
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
     outputs:
+      reused: ${{ steps.reuse.outputs.reused }}
       profile: ${{ steps.select.outputs.profile }}
       regression: ${{ steps.select.outputs.regression }}
       browser: ${{ steps.select.outputs.browser }}
@@ -44,7 +49,7 @@ jobs:
         with:
           node-version: "22"
       - name: Test validation selector
-        run: node --test .github/ci/select-validation.node-check.mjs .github/ci/mac-profile.node-check.mjs
+        run: node --test .github/ci/*.node-check.mjs
       - name: Select exact candidate gates
         id: select
         shell: bash
@@ -56,20 +61,36 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$HEAD_SHA"
-          # The release workflow consumes a successful full main push run.
-          # Manual runs also remain full; do not silently narrow release proof.
+          # Main and manual select FULL. Main may reuse only verified equivalent
+          # complete candidate evidence; direct pushes always execute missing gates.
           if [[ "$REF_NAME" == refs/heads/main || "$EVENT_NAME" != push ]]; then
             base="${PUSH_BASE:-$HEAD_SHA}"
-            node .github/ci/select-validation.mjs --base "$base" --head "$HEAD_SHA" --full --github-output
+            node .github/ci/select-validation.mjs --base "$base" --head "$HEAD_SHA" --full --github-output | tee "$RUNNER_TEMP/aura-selection.json"
           else
             base="$(git rev-parse --verify refs/remotes/origin/main 2>/dev/null || true)"
-            node .github/ci/select-validation.mjs --base "$base" --head "$HEAD_SHA" --github-output
+            node .github/ci/select-validation.mjs --base "$base" --head "$HEAD_SHA" --github-output | tee "$RUNNER_TEMP/aura-selection.json"
           fi
+      - name: Check equivalent post-merge evidence
+        id: reuse
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/ci/preflight-evidence.mjs reuse "$RUNNER_TEMP/aura-selection.json" "$RUNNER_TEMP/aura-reuse.json"
+      - name: Record candidate identity
+        run: node .github/ci/preflight-evidence.mjs identity "$RUNNER_TEMP/aura-selection.json" "$RUNNER_TEMP/identity.json"
+      - name: Publish candidate identity
+        uses: actions/upload-artifact@v4
+        with:
+          name: aura-preflight-identity-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/identity.json
+            ${{ runner.temp }}/aura-reuse.json
+          if-no-files-found: error
+          retention-days: 7
 
   web-regression:
     name: Web regression
     needs: scope
-    if: needs.scope.outputs.regression == 'true'
+    if: needs.scope.outputs.reused != 'true' && needs.scope.outputs.regression == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -93,7 +114,7 @@ jobs:
   web-e2e:
     name: Browser E2E shard ${{ matrix.shard }}/3
     needs: scope
-    if: needs.scope.outputs.browser == 'true'
+    if: needs.scope.outputs.reused != 'true' && needs.scope.outputs.browser == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -134,6 +155,7 @@ jobs:
     timeout-minutes: 5
     env:
       SCOPE_RESULT: ${{ needs.scope.result }}
+      REUSED: ${{ needs.scope.outputs.reused }}
       REGRESSION_REQUIRED: ${{ needs.scope.outputs.regression }}
       REGRESSION_RESULT: ${{ needs.web-regression.result }}
       BROWSER_REQUIRED: ${{ needs.scope.outputs.browser }}
@@ -144,8 +166,11 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$SCOPE_RESULT" == success ]]
+          [[ "$REUSED" == true || "$REUSED" == false ]]
           verify() {
-            if [[ "$1" == true ]]; then [[ "$2" == success ]];
+            if [[ "$REUSED" == true ]]; then
+              [[ "$1" == true && "$2" == skipped ]]
+            elif [[ "$1" == true ]]; then [[ "$2" == success ]];
             elif [[ "$1" == false ]]; then [[ "$2" == skipped ]];
             else return 1; fi
           }
@@ -155,7 +180,7 @@ jobs:
   android-host:
     name: Android JVM and lint
     needs: scope
-    if: needs.scope.outputs.android_host == 'true'
+    if: needs.scope.outputs.reused != 'true' && needs.scope.outputs.android_host == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
@@ -246,7 +271,7 @@ jobs:
   android-release-smoke:
     name: Android release smoke
     needs: scope
-    if: needs.scope.outputs.android_release == 'true'
+    if: needs.scope.outputs.reused != 'true' && needs.scope.outputs.android_release == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
@@ -357,7 +382,7 @@ jobs:
   android-emulator:
     name: Android API 36 instrumentation and listener recovery
     needs: scope
-    if: needs.scope.outputs.android_emulator == 'true'
+    if: needs.scope.outputs.reused != 'true' && needs.scope.outputs.android_emulator == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 50
     env:
@@ -392,7 +417,13 @@ jobs:
           test -x "${SDKMANAGER}"
           echo "$(dirname "${SDKMANAGER}")" >> "${GITHUB_PATH}"
           yes | "${SDKMANAGER}" --licenses >/dev/null || true
+          provision_started="$(date +%s)"
           "${SDKMANAGER}" "platform-tools" "platforms;android-36" "build-tools;36.0.0" "emulator" "system-images;android-36;google_apis;x86_64"
+          image_dir="${SDK_ROOT}/system-images/android-36/google_apis/x86_64"
+          test -d "$image_dir"
+          image_kib="$(du -sk "$image_dir" | awk '{print $1}')"
+          image_revision="$(sed -n 's/^Pkg.Revision=//p' "$image_dir/source.properties" | head -n 1)"
+          echo "AURA_SDK_PROVISION_METRICS install_seconds=$(($(date +%s) - provision_started)) image_kib=$image_kib revision=$image_revision"
       - name: Create synthetic debug Google Services config
         run: |
           mkdir -p android/app/src/debug
@@ -498,6 +529,7 @@ jobs:
     timeout-minutes: 5
     env:
       SCOPE_RESULT: ${{ needs.scope.result }}
+      REUSED: ${{ needs.scope.outputs.reused }}
       WEB_RESULT: ${{ needs.web.result }}
       HOST_REQUIRED: ${{ needs.scope.outputs.android_host }}
       HOST_RESULT: ${{ needs.android-host.result }}
@@ -511,8 +543,11 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$SCOPE_RESULT" == success && "$WEB_RESULT" == success ]]
+          [[ "$REUSED" == true || "$REUSED" == false ]]
           verify() {
-            if [[ "$1" == true ]]; then [[ "$2" == success ]];
+            if [[ "$REUSED" == true ]]; then
+              [[ "$1" == true && "$2" == skipped ]]
+            elif [[ "$1" == true ]]; then [[ "$2" == success ]];
             elif [[ "$1" == false ]]; then [[ "$2" == skipped ]];
             else return 1; fi
           }

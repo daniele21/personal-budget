@@ -84,7 +84,9 @@ The hosted preflight selects gates through `.github/ci/select-validation.mjs`
 For fresh `fix/**` candidates, only explicitly mapped historical docs or native
 test-only changes narrow; detector and embedded Web product changes preserve
 all existing gates. Unknown or stale scope, workflow/selector/build changes,
-`main` pushes and manual runs are FULL. Playwright runs in three isolated hosted
+`main` pushes and manual runs select FULL; a qualifying squash merge may
+reuse complete verified equivalent evidence (same tree, base, run and gates),
+otherwise all gates execute. Playwright runs in three isolated hosted
 shards with the same coverage; the source-owned Mac lane supplements hosted
 checks with macOS WebKit projects and ARM64 test APK assembly. See
 [Mac CI](03-operations/local-mac-ci.md) for full diagnostic mode and gate ownership.

@@ -84,3 +84,36 @@ test('git identity and deleted/renamed paths cannot narrow a candidate incorrect
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// Benchmark selector cost and gate selection on actual isolated Git commits,
+// not on synthetic timings of expensive tests. #116 measured job seconds:
+// regression 100, slowest browser 230, host 153, release 141, emulator 501.
+test('benchmark representative narrow and full profiles without extra CI runs', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'aura-selector-benchmark-'));
+  const original = process.cwd();
+  const durations = { regression: 100, browser: 230, android_host: 153, android_release: 141, android_emulator: 501 };
+  try {
+    process.chdir(dir);
+    const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
+    git('init', '-q'); git('config', 'user.email', 'selector@example.invalid'); git('config', 'user.name', 'Selector benchmark');
+    writeFileSync('baseline', 'base'); git('add', '.'); git('commit', '-qm', 'base');
+    const base = git('rev-parse', 'HEAD');
+    const cases = [[doc, 'lean', []], [unit, 'scoped', ['regression','android_host']],
+      [device, 'scoped', ['regression','android_host','android_emulator']], [native, 'strong', all],
+      ['.github/workflows/test.yml', 'full', all]];
+    for (const [path, profile, expected] of cases) {
+      git('checkout', '--detach', base);
+      mkdirSync(path.substring(0, path.lastIndexOf('/')), { recursive: true });
+      writeFileSync(path, 'fixture'); git('add', '.'); git('commit', '-qm', profile);
+      const head = git('rev-parse', 'HEAD');
+      const start = performance.now();
+      const report = selectGit({ head, base });
+      const selectorMs = Math.round((performance.now() - start) * 100) / 100;
+      assert.equal(report.profile, profile);
+      assert.deepEqual(report.required_gates, expected);
+      const estimatedSeconds = Math.max(0, ...expected.map(gate => durations[gate]));
+      console.log('AURA_SCOPE_BENCHMARK ' + JSON.stringify({ path, profile, selectorMs,
+        required_gates: expected, estimated_critical_job_seconds_from_pr116: estimatedSeconds }));
+    }
+  } finally { process.chdir(original); rmSync(dir, { recursive: true, force: true }); }
+});

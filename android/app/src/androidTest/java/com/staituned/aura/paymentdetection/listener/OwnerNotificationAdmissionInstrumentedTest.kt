@@ -97,4 +97,103 @@ class OwnerNotificationAdmissionInstrumentedTest {
             owner.purge(NativePurgeReason.LOCAL_RESET)
         }
     }
+
+    @Test
+    fun queuedSnapshotRechecksCompletedVersionBeforeReadingExtras() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val namespace = "payment_detection_snapshot_admission_test"
+        val owner = PaymentDetectionPrivacyStore(context = context, namespace = namespace)
+        val packageName = SupportedPaymentAppCatalog.packageNames().first()
+        val clock = 1_800_000_000_000L
+        val settings = PaymentDetectionSettingsStore(context, owner, namespace, now = { clock })
+        val pending = mutableListOf<Runnable>()
+        var reads = 0
+        var processed = 0
+        var failures = 0
+        var failNext = false
+        // Model the completed-version owner used by the real listener, not a
+        // speculative reservation at enqueue time. All operations run under
+        // actual ownerNotificationAdmission with real settings and store.
+        var completedVersion = Long.MIN_VALUE
+        val gate = PaymentNotificationGate(
+            isProcessingAllowed = settings::isProcessingAllowed,
+            executor = Executor { pending.add(it) },
+            sink = { _, envelope ->
+                if (failNext) {
+                    failNext = false
+                    throw IllegalStateException("synthetic processing failure")
+                }
+                processed++
+                completedVersion = maxOf(completedVersion, envelope.postedAtEpochMillis)
+            },
+            onFailure = { failures++ },
+        )
+
+        fun enqueue(version: Long, replay: Boolean) {
+            val stamp = checkNotNull(owner.notificationOwnerStamp())
+            val window = checkNotNull(settings.notificationAdmissionWindow(packageName))
+            gate.onNotificationPosted(
+                packageName,
+                ownerNotificationAdmission(
+                    owner,
+                    settings,
+                    stamp,
+                    window,
+                    packageName,
+                    shouldProcess = { !replay || completedVersion < version },
+                ),
+            ) {
+                reads++
+                PaymentNotificationEnvelope("Synthetic", "Synthetic", null, version, "synthetic-key")
+            }
+        }
+
+        fun drain() {
+            pending.toList().also { pending.clear() }.forEach { it.run() }
+        }
+
+        owner.purge(NativePurgeReason.LOCAL_RESET)
+        try {
+            owner.registerOwner("synthetic-snapshot-owner")
+            settings.updateSettings(true, setOf(packageName))
+            // Both snapshots were queued before the posted callback completed.
+            enqueue(clock, replay = false)
+            enqueue(clock, replay = true)
+            enqueue(clock, replay = true)
+            drain()
+            assertEquals(1, reads)
+            assertEquals(1, processed)
+
+            // Newer notification versions remain eligible; two snapshots
+            // queued together must not read the completed version twice.
+            enqueue(clock + 1, replay = true)
+            enqueue(clock + 1, replay = true)
+            drain()
+            assertEquals(2, reads)
+            assertEquals(2, processed)
+
+            // A failed attempt is not a processed version: replay can retry.
+            failNext = true
+            enqueue(clock + 2, replay = true)
+            enqueue(clock + 2, replay = true)
+            drain()
+            assertEquals(4, reads)
+            assertEquals(3, processed)
+            assertEquals(1, failures)
+
+            // A posted update is never suppressed just by equal postTime.
+            enqueue(clock + 2, replay = false)
+            drain()
+            assertEquals(5, reads)
+            assertEquals(4, processed)
+
+            enqueue(clock + 3, replay = true)
+            owner.purge(NativePurgeReason.LOGOUT)
+            drain()
+            assertEquals(5, reads)
+            assertEquals(4, processed)
+        } finally {
+            owner.purge(NativePurgeReason.LOCAL_RESET)
+        }
+    }
 }
