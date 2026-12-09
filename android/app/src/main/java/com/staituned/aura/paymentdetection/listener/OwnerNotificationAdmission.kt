@@ -12,13 +12,15 @@ internal fun ownerNotificationAdmission(
     ownerStamp: NotificationOwnerStamp,
     admissionWindow: Long,
     packageName: String,
+    shouldProcess: () -> Boolean = { true },
 ): PaymentNotificationAdmission = PaymentNotificationAdmission { process ->
     // Keep extraction, persistence and alert publication inside the owner
     // exclusion. Never take this lock on the listener's callback path.
     PaymentDetectorStorageSerial.run {
         if (privacyStore.notificationOwnerStamp() == ownerStamp &&
             settingsStore.notificationAdmissionWindow(packageName) == admissionWindow &&
-            settingsStore.isProcessingAllowed(packageName)
+            settingsStore.isProcessingAllowed(packageName) &&
+            shouldProcess()
         ) process()
     }
 }

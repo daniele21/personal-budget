@@ -539,7 +539,10 @@ describe('Android security configuration', () => {
     expect(admission).toContain('settingsStore.notificationAdmissionWindow(packageName) == admissionWindow');
     expect(admission).toContain('PaymentDetectorStorageSerial.run');
     expect(listener).toContain('ownerNotificationAdmission(');
-    expect(listener).toContain('.forEach { enqueueNotification(it, ownerStamp, windowStartedAt) }');
+    expect(listener).toContain('.forEach { enqueueNotification(it, ownerStamp, windowStartedAt, isReplay = true) }');
+    expect(listener).toContain('shouldProcess = {');
+    expect(listener).toContain('!isReplay || !PaymentDetectionListenerRuntime.wasNotificationProcessed(');
+    expect(admission).toContain('shouldProcess()');
     expect(store).toContain('fun purge(reason: NativePurgeReason) = PaymentDetectorStorageSerial.run');
     expect(repository).toContain('): T = PaymentDetectorStorageSerial.run');
     expect(settings).toContain('return PaymentDetectorStorageSerial.tryRun');

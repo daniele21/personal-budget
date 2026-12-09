@@ -171,3 +171,26 @@ and elapsed selector time within the same final workflow. Critical-path
 estimates use #116 job durations, not separately executed narrowed CI runs.
 The final candidate changes global validation machinery: FULL is mandatory.
 No intermediate fix-branch pushes or separate benchmark CI runs.
+
+## #117 repeated instrumentation failure — 2026-12-09
+
+Attempts 1 and 2 of 48188154777 failed the same migration test
+(legacyGrantIsDetectedUntilV2AccessIsGranted, expected 1 actual 2).
+Truncated stack does not prove which count failed or whether two candidates
+were created. Product source had not changed from #116. Source audit found
+an existing time-of-check/time-of-use gap: snapshot selection checks a
+completed-version map at enqueue; the serial worker may process it after
+another callback/replay already completed. Recheck at owner-serialized
+admission before extras; keep normal posted callback updates and failure retry,
+existing bounded version map, persistence fingerprints and recovery schedule.
+New real-store queued admission test covers callback-then-replay, two replays,
+newer version, failure retry, equal-time posted update and logout. Migration
+fixture clears synthetic source and waits for old endpoints to retire; asserts
+exactly one selected callback, one candidate, one alert, one pending row,
+no failures or wrong tier, and accounts for any extra snapshot processing.
+Do not treat accepted-envelope count as a posted-callback count. This preserves
+single-payment and migration invariants, not a financial event identity change.
+Snapshot-first callback remains a valid upsert. Exact cause of the historical
+unlabelled assertion is not proven. FULL validation on new candidate because
+combined diff includes CI and release-consumer machinery. No more unchanged
+HEAD retries. Real-device A56 acceptance remains separate.

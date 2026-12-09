@@ -114,7 +114,11 @@ newest selected notifications first, then processes them in posting order.
 During one live binding, a bounded in-memory map of 512 technical notification
 keys to their latest processed post time prevents the one-minute heartbeat from
 re-reading the same notification version while still allowing a newer in-place
-update of the same Android notification key to be reconciled. Existing
+update of the same Android notification key to be reconciled. Queued snapshot
+replays recheck the same completed-version predicate inside the owner storage
+serial before reading extras, so a preceding successful callback or replay
+can satisfy them. Failed processing remains retryable; ordinary posted
+callbacks still admit in-place updates, including equal post times. Existing
 repository fingerprints remain the cross-process/rebind idempotency boundary;
 raw notification strings remain parsing-only memory.
 

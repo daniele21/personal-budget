@@ -79,7 +79,10 @@ remain in memory for deterministic parsing only and are not persisted, logged,
 bridged, transmitted, or added to backup. A bounded in-memory map of technical notification keys and latest processed
 post times prevents repeated heartbeat probes from re-reading the same
 notification version during one live binding while allowing a newer in-place
-update of that key to be reconciled; repository fingerprints preserve
+update of that key to be reconciled. Snapshot workers recheck the existing
+completed-version map after owner/selection admission and before extras access;
+no additional content, identifiers, retained fields or persistence. Posted
+callbacks retain their existing update behavior; repository fingerprints preserve
 idempotency across process/rebind boundaries.
 Enabling detection or changing selected sources resets the recovery-window start to that affirmative action;
 observing newer callbacks does not advance it past a potentially missed older
