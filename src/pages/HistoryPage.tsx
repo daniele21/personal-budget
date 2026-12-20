@@ -13,7 +13,7 @@ import { CategoryBadge } from '../components/ui/CategoryBadge';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useToast } from '../components/Toast';
 import { useApp } from '../context/AppContext';
-import { Button, Input, SegmentedControl } from '../components/ui';
+import { Button, Input, Select, SegmentedControl } from '../components/ui';
 import { Transaction } from '../types';
 import * as Finance from '../domain/finance';
 import { haptics } from '../utils/haptics';
@@ -24,8 +24,10 @@ import { slidePageTransition } from '../utils/motion';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { TransactionDetailSheet } from '../components/transactions/TransactionDetailSheet';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { formatCurrency } from '../utils/formatters';
+import { createHistoryMatcher, validAmountRange, visibleSelection, getCategoryReviewGroups, type HistoryRefinements } from '../domain/financialAwareness';
 
-type PeriodPreset = 'current-month' | 'last-month' | '3-months' | 'all' | 'custom';
+type PeriodPreset = 'current-month' | 'last-month' | '3-months' | 'all' | 'custom' | 'today' | '7-days' | '30-days';
 type SortOption = 'date-desc' | 'date-asc' | 'amount-desc' | 'amount-asc';
 type TransactionTypeFilter = 'all' | 'income' | 'expense';
 
@@ -181,6 +183,13 @@ export const HistoryPage = () => {
   const searchParams = useMemo(() => new URLSearchParams(location.search), [location.search]);
 
   const [search, setSearch] = useState('');
+  const [minAmount, setMinAmount] = useState('');
+  const [maxAmount, setMaxAmount] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState('');
+  const [attachment, setAttachment] = useState<HistoryRefinements['attachment']>('all');
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [categoryBusy, setCategoryBusy] = useState(false);
+  const categoryBusyRef = useRef(false);
   const [selectedCategories, setSelectedCategories] = useState<string[]>(() => {
     const cat = searchParams.get('category');
     return cat ? [cat] : [];
@@ -220,11 +229,11 @@ export const HistoryPage = () => {
 
   useEffect(() => {
     const params = new URLSearchParams(location.search);
-    
+    // A report/import link defines a fresh view; stale local refinements must not hide it.
+    setSearch(''); setMinAmount(''); setMaxAmount(''); setPaymentMethod(''); setAttachment('all');
+    setReviewOpen(false); setSelectedIds(new Set()); setSelectionMode(false);
     const category = params.get('category');
-    if (category) {
-      setSelectedCategories([category]);
-    }
+    setSelectedCategories(category ? [category] : []);
     
     const startStr = params.get('startDate');
     const endStr = params.get('endDate');
@@ -271,13 +280,9 @@ export const HistoryPage = () => {
     const lensTransactions = Finance.filterByAnalyticsLens(transactions, lens);
     const periodTransactions = Finance.filterByDateRange(lensTransactions, rangeStart, rangeEnd);
 
+    const matchesRefinements = createHistoryMatcher({ query: search, min: minAmount, max: maxAmount, paymentMethod, attachment });
     const searchFilteredTransactions = periodTransactions.filter(t => {
-      const normalizedSearch = search.toLowerCase();
-      const matchesSearch = (
-        t.title?.toLowerCase().includes(normalizedSearch) ||
-        t.description?.toLowerCase().includes(normalizedSearch) ||
-        t.category.toLowerCase().includes(normalizedSearch)
-      );
+      const matchesSearch = matchesRefinements(t);
       const matchesFilter = selectedCategories.length === 0 || selectedCategories.includes(t.category);
       const matchesType = transactionTypeFilter === 'all' || t.type === transactionTypeFilter;
 
@@ -285,7 +290,20 @@ export const HistoryPage = () => {
     });
 
     return Finance.sortTransactions(searchFilteredTransactions, sortKey, sortDirection);
-  }, [transactions, lens, rangeStart, rangeEnd, search, selectedCategories, transactionTypeFilter, sortKey, sortDirection]);
+  }, [transactions, lens, rangeStart, rangeEnd, search, selectedCategories, transactionTypeFilter, sortKey, sortDirection, minAmount, maxAmount, paymentMethod, attachment]);
+
+  const visibleIds = useMemo(() => new Set(visibleSelection(selectedIds, filteredTransactions)), [selectedIds, filteredTransactions]);
+  useEffect(() => {
+    setSelectedIds(current => {
+      const next = new Set(visibleSelection(current, filteredTransactions));
+      return next.size === current.size ? current : next;
+    });
+  }, [filteredTransactions]);
+  const reviewGroups = useMemo(() => getCategoryReviewGroups(filteredTransactions, transactions, activeCategories), [filteredTransactions, transactions, activeCategories]);
+  const uncategorizedCount = transactions.filter(tx => tx.category === 'Uncategorized' && !tx.sourceRecurringId).length;
+  const paymentMethods = useMemo(() => [...new Set(transactions.map(tx => tx.paymentMethod).filter(Boolean))].sort(), [transactions]);
+  const filteredTotals = useMemo(() => Finance.calculateTotals(filteredTransactions), [filteredTransactions]);
+  const amountRangeValid = validAmountRange(minAmount, maxAmount);
 
   const categories = useMemo(
     () => {
@@ -313,9 +331,12 @@ export const HistoryPage = () => {
     });
   };
 
-  const changeSelectedCategory = async () => {
+  const applyCategoryChange = async (ids: string[], category: string, expectedCategory?: string) => {
+    if (categoryBusyRef.current || ids.length === 0 || !selectableCategories.includes(category)) return;
+    categoryBusyRef.current = true;
+    setCategoryBusy(true);
     try {
-      const token = await changeCategoriesVerified([...selectedIds], batchCategory);
+      const token = await changeCategoriesVerified(ids, category, expectedCategory);
       const changedCount = token.previousCategories.length;
       setSelectedIds(new Set());
       setSelectionMode(false);
@@ -332,12 +353,19 @@ export const HistoryPage = () => {
       });
     } catch (error) {
       toast(error instanceof Error ? error.message : 'Categories could not be changed.', 'error');
+    } finally {
+      categoryBusyRef.current = false;
+      setCategoryBusy(false);
     }
   };
+  const changeSelectedCategory = () => applyCategoryChange([...visibleIds], batchCategory);
 
   const allTimeRange = useMemo(() => getAllTimeRange(transactions), [transactions]);
 
   const periodLabel = useMemo(() => {
+    if (periodPreset === 'today') return 'Today';
+    if (periodPreset === '7-days') return 'Last 7 days';
+    if (periodPreset === '30-days') return 'Last 30 days';
     if (periodPreset === 'current-month') return 'This month';
     if (periodPreset === 'last-month') return 'Last month';
     if (periodPreset === '3-months') return 'Last 3 months';
@@ -374,7 +402,7 @@ export const HistoryPage = () => {
   }, [sortOption]);
 
   const hasNonDefaultFilters = (
-    search.trim().length > 0 ||
+    search.trim().length > 0 || minAmount !== '' || maxAmount !== '' || paymentMethod !== '' || attachment !== 'all' ||
     transactionTypeFilter !== 'all' ||
     selectedCategories.length > 0 ||
     sortKey !== 'date' ||
@@ -392,7 +420,11 @@ export const HistoryPage = () => {
   };
 
   const applyPeriodPreset = (preset: PeriodPreset) => {
-    const nextRange = (
+    const now = new Date();
+    const relativeDays = preset === 'today' ? 0 : preset === '7-days' ? 6 : preset === '30-days' ? 29 : null;
+    const nextRange = relativeDays !== null ? {
+      start: new Date(now.getFullYear(), now.getMonth(), now.getDate() - relativeDays), end: now,
+    } : (
       preset === 'current-month' ? currentMonthRange :
       preset === 'last-month' ? lastMonthRange :
       preset === '3-months' ? lastThreeMonthsRange :
@@ -427,7 +459,9 @@ export const HistoryPage = () => {
   };
 
   const resetFilters = () => {
+    setSelectedIds(new Set());
     setSearch('');
+    setMinAmount(''); setMaxAmount(''); setPaymentMethod(''); setAttachment('all'); setReviewOpen(false);
     setTransactionTypeFilter('all');
     setSelectedCategories([]);
     setSortKey('date');
@@ -475,6 +509,9 @@ export const HistoryPage = () => {
       });
     }
 
+    if (minAmount || maxAmount) chips.push({ key: 'amount', label: `Amount: ${minAmount || '0'} – ${maxAmount || 'any'}`, onRemove: () => { setMinAmount(''); setMaxAmount(''); } });
+    if (paymentMethod) chips.push({ key: 'method', label: paymentMethod, onRemove: () => setPaymentMethod('') });
+    if (attachment !== 'all') chips.push({ key: 'attachment', label: attachment === 'with' ? 'With receipt reference' : 'Without receipt reference', onRemove: () => setAttachment('all') });
     if (selectedCategories.length > 0) {
       chips.push({
         key: 'categories',
@@ -516,7 +553,7 @@ export const HistoryPage = () => {
     }
 
     return chips;
-  }, [applyPeriodPreset, applySortOption, categoriesLabel, periodLabel, search, selectedCategories.length, sortLabel, sortOption, transactionTypeFilter, lens, setLens]);
+  }, [applyPeriodPreset, applySortOption, categoriesLabel, periodLabel, search, selectedCategories.length, sortLabel, sortOption, transactionTypeFilter, lens, setLens, minAmount, maxAmount, paymentMethod, attachment]);
 
   const resultsLabel = `${filteredTransactions.length} ${filteredTransactions.length === 1 ? 'entry' : 'entries'}`;
   const hasBaseTransactions = transactions.length > 0;
@@ -580,7 +617,7 @@ export const HistoryPage = () => {
             onClick={() => setIsFiltersSheetOpen(true)}
             className={cn(
               'inline-flex h-11 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold shadow-sm transition-all',
-              selectedCategories.length > 0 || periodPreset !== 'current-month'
+              selectedCategories.length > 0 || periodPreset !== 'current-month' || minAmount !== '' || maxAmount !== '' || paymentMethod !== '' || attachment !== 'all'
                 ? 'border-primary bg-primary text-on-primary'
                 : 'border-outline-variant/10 bg-surface-container-lowest text-on-surface',
             )}
@@ -612,12 +649,41 @@ export const HistoryPage = () => {
               <p className="text-xs font-medium text-on-surface-variant">Sorted by {sortLabel.toLowerCase()}</p>
             </div>
           )}
+          {hasNonDefaultFilters && <p className="text-xs text-on-surface-variant" aria-live="polite">
+            {amountRangeValid ? `Filtered · income ${formatCurrency(filteredTotals.income)} · spent ${formatCurrency(filteredTotals.expenses)} · net ${formatCurrency(filteredTotals.net)}` : 'Enter a valid minimum and maximum amount.'}
+          </p>}
         </div>
       </section>
 
+      {uncategorizedCount > 0 && (
+        <section aria-label="Category review" className="aura-card space-y-3 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0"><h2 className="text-sm font-bold text-on-surface">Review transactions</h2><p className="text-xs text-on-surface-variant">{uncategorizedCount} uncategorized manual or imported entries</p></div>
+            <Button size="sm" variant="secondary" disabled={categoryBusy} onClick={() => {
+              resetFilters(); setSelectedCategories(['Uncategorized']); applyPeriodPreset('all'); setReviewOpen(true); setSelectedIds(new Set()); setSelectionMode(false);
+            }}>Review all</Button>
+          </div>
+          {reviewOpen && (
+            <>
+              <p className="text-xs text-on-surface-variant">Suggestions use matching local titles and consistent categories. Only visible, uncategorized non-recurring entries are included.</p>
+              {reviewGroups.slice(0, 3).map(group => (
+                <div key={JSON.stringify([group.title,group.category,group.ids])} className="flex flex-wrap items-center justify-between gap-2 border-t border-outline-variant/20 pt-3">
+                  <div className="min-w-0 flex-1"><p className="break-words text-sm font-bold">{group.title} · {group.ids.length} {group.ids.length === 1 ? 'entry' : 'entries'}</p><p className="break-words text-xs text-on-surface-variant">Suggested: {group.category} · {group.matchingTransactions} matching entries</p></div>
+                  <Button size="sm" variant="secondary" disabled={categoryBusy} aria-label={`Confirm ${group.category} for ${group.title}`} onClick={() => void applyCategoryChange(group.ids, group.category, 'Uncategorized')}>Confirm {group.category}</Button>
+                </div>
+              ))}
+              {reviewGroups.length === 0 && <p className="text-xs text-on-surface-variant">No consistent suggestions for these entries. Select transactions to choose a category manually.</p>}
+              {reviewGroups.length > 3 && <p className="text-xs text-on-surface-variant">{reviewGroups.length - 3} more suggestion groups after these.</p>}
+              <Button size="sm" variant="ghost" onClick={() => setReviewOpen(false)}>Hide suggestions</Button>
+            </>
+          )}
+        </section>
+      )}
+
       <BatchToolbar
         selectionMode={selectionMode}
-        selectedCount={selectedIds.size}
+        selectedCount={visibleIds.size}
+        busy={categoryBusy}
         visibleCount={filteredTransactions.length}
         categories={selectableCategories}
         batchCategory={batchCategory}
@@ -640,7 +706,7 @@ export const HistoryPage = () => {
           onDelete={setDeleteId}
           sortKey={sortKey}
           selectionMode={selectionMode}
-          selectedIds={selectedIds}
+          selectedIds={visibleIds}
           onToggleSelection={toggleSelection}
         />
       </div>
@@ -688,7 +754,7 @@ export const HistoryPage = () => {
       <FilterSheet
         isOpen={isFiltersSheetOpen}
         title="Filters"
-        subtitle="Refine the history list by category and period without taking over the main screen."
+        subtitle="Refine the history by category, period, amount or payment method."
         onClose={() => setIsFiltersSheetOpen(false)}
       >
         <div className="space-y-4">
@@ -757,6 +823,9 @@ export const HistoryPage = () => {
             </div>
             <div className="mb-4 flex flex-wrap gap-2">
               {[
+                { key: 'today', label: 'Today' },
+                { key: '7-days', label: 'Last 7 days' },
+                { key: '30-days', label: 'Last 30 days' },
                 { key: 'current-month', label: 'This month' },
                 { key: 'last-month', label: 'Last month' },
                 { key: '3-months', label: 'Last 3 months' },
@@ -797,6 +866,17 @@ export const HistoryPage = () => {
                 }}
               />
             </div>
+          </div>
+          <div className="space-y-3 rounded-2xl bg-surface-container-low p-4">
+            <p className="text-micro font-bold text-on-surface-variant">Amount and payment</p>
+            <div className="grid grid-cols-2 gap-3">
+              <Input label="Minimum amount (€)" type="number" inputMode="decimal" min="0" step="0.01" value={minAmount} onChange={e => setMinAmount(e.target.value)} aria-invalid={!amountRangeValid}/>
+              <Input label="Maximum amount (€)" type="number" inputMode="decimal" min="0" step="0.01" value={maxAmount} onChange={e => setMaxAmount(e.target.value)} aria-invalid={!amountRangeValid}/>
+            </div>
+            {!amountRangeValid && <p role="alert" className="text-xs text-tertiary">Use non-negative amounts with minimum no greater than maximum.</p>}
+            <Select label="Payment method" value={paymentMethod} onChange={e => setPaymentMethod(e.target.value)} options={[{value:'',label:'All methods'},...paymentMethods.map(value => ({value,label:value}))]}/>
+            <Select label="Receipt reference" value={attachment} onChange={e => setAttachment(e.target.value as HistoryRefinements['attachment'])} options={[{value:'all',label:'All entries'},{value:'with',label:'With receipt reference'},{value:'without',label:'Without receipt reference'}]}/>
+            <p className="text-xs text-on-surface-variant">A receipt reference does not guarantee that the stored file is readable.</p>
           </div>
           <div className="rounded-2xl bg-surface-container-low p-4">
             <div className="mb-3">

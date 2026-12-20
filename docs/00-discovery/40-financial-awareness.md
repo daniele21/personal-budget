@@ -1,0 +1,12 @@
+# Financial Awareness — integrated FA01–FA05
+
+Baseline cd9d6f8c87efa3278487dedffaa609071003bed2, released as 1.0.31. English design system; no native, storage schema, cloud, account or detection changes.
+
+- FA01: history refinements AND existing period/category/type/lens. Inclusive positive magnitude ranges, method and receipt reference, rolling local-day presets, filtered canonical totals; invalid ranges show error, hidden selections pruned and excluded at commit. A receipt reference is not proof of readable attachment.
+- FA02: review all uncategorized non-recurring entries, local exact normalized title and same transaction type; unanimous historical category including conflicts with archived categories, active destination only, no automatic edits. Confirm visible groups through existing verified category mutation with expected-category precondition; undo refuses a changed/deleted category target instead of overwriting newer edits. No cross-tab isolation guarantee. Existing manual batch workflow remains.
+- FA03: explicitly current Monday-through-today report, same elapsed calendar days last week, no comparison percentage with unknown baseline or zero denominator. Canonical reporting lens/refunds; collapsible daily gross spending explicitly before refunds, separate from selected monthly report, link to exact history dates.
+- FA04: current calendar month plus next eleven, actual scheduled occurrences with overrides/skips, linked ledger preferred once, current-month future unrecorded separately; 12-month average not annualized perpetual price. Expense plans only, no subscription inference. Historical plans outside horizon excluded, no cash balance claim.
+- FA05: category remaining/over and daily allowance only for current month; canonical actual current-month net expenses for alerts, selected lens for budget views. In-session toast threshold per month, notification dedupe within retained local records (bounded history); existing daily scheduler cadence retained. No claims of continuous background alerting.
+- Preserve existing filters/links, undo, report semantics and calendar paths. Keep 320px layout, light/dark, keyboard and text scale. No new dependency. Selector auto with expected STRONG; remote gates required. Physical UX evidence separate. No release promotion before exact-head validation.
+
+Follow-ups: full verified edit/delete, account isolation, cloud backup key, A56 binding are independent.

@@ -1,48 +1,31 @@
 import { useEffect, useRef } from 'react';
 import { Budget, Transaction } from '../types';
-import { filterByMonth } from '../domain/finance';
+import { analyzeBudgets, filterByMonth } from '../domain/finance';
 import { useToast } from '../components/Toast';
 import { formatCurrency } from '../utils/formatters';
+import { getLocalDateInputValue } from '../utils/dates';
 
-/**
- * Checks budgets against monthly spending and fires toast notifications
- * when thresholds are crossed (80%, 100%).
- * 
- * Uses a ref to track which alerts have already been shown this session
- * to avoid spamming the user on every render.
- */
+/** Actual current-month net expenses, independent of the selected report lens. */
 export function useBudgetAlerts(budgets: Budget[], transactions: Transaction[]) {
   const { toast } = useToast();
   const alertedRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
-    const monthlyTransactions = filterByMonth(transactions);
-
-    budgets.forEach(budget => {
-      const spent = monthlyTransactions
-        .filter(t => t.category === budget.category && t.type === 'expense')
-        .reduce((acc, t) => acc + t.amount, 0);
-
-      const percent = budget.limit > 0 ? (spent / budget.limit) * 100 : 0;
-      const key100 = `${budget.category}_100`;
-      const key80 = `${budget.category}_80`;
-
-      if (percent >= 100 && !alertedRef.current.has(key100)) {
-        alertedRef.current.add(key100);
-        alertedRef.current.add(key80); // Don't also fire the 80% alert
-        toast(
-          `🚨 ${budget.category} budget exceeded! ${formatCurrency(spent)} of ${formatCurrency(budget.limit)}`,
-          'error',
-          5000
-        );
-      } else if (percent >= 80 && percent < 100 && !alertedRef.current.has(key80)) {
-        alertedRef.current.add(key80);
-        toast(
-          `⚠️ ${budget.category} at ${Math.round(percent)}% — ${formatCurrency(budget.limit - spent)} left`,
-          'warning',
-          4000
-        );
+    const now = new Date();
+    const month = getLocalDateInputValue(now).slice(0, 7);
+    for (const key of alertedRef.current) if (!key.startsWith(month + ':')) alertedRef.current.delete(key);
+    for (const budget of analyzeBudgets(budgets, filterByMonth(transactions, now))) {
+      if (budget.limit <= 0 || budget.status === 'ok') continue;
+      const key100 = JSON.stringify([budget.category, 'exceeded']);
+      const key80 = JSON.stringify([budget.category, 'warning']);
+      if (budget.status === 'exceeded' && !alertedRef.current.has(month + ':' + key100)) {
+        alertedRef.current.add(month + ':' + key100);
+        alertedRef.current.add(month + ':' + key80);
+        toast(`${budget.category} budget limit reached. ${formatCurrency(budget.spent)} of ${formatCurrency(budget.limit)}`, 'error', 5000);
+      } else if (budget.status === 'warning' && !alertedRef.current.has(month + ':' + key80)) {
+        alertedRef.current.add(month + ':' + key80);
+        toast(`${budget.category} at ${Math.round(budget.percent)}% — ${formatCurrency(budget.remaining)} left`, 'warning', 4000);
       }
-    });
+    }
   }, [budgets, transactions, toast]);
 }

@@ -252,7 +252,7 @@ interface AppDataContextType {
   commitPreparedTransactionImport: (prepared: PreparedTransactionImport) => Promise<CommitTransactionImportResult>;
   commitExistingTransactionImport: (transactions: Transaction[]) => Promise<CommitTransactionImportResult>;
   undoTransactionImport: (token: ImportUndoToken) => Promise<UndoImportResult>;
-  changeCategoriesVerified: (ids: string[], category: string) => Promise<CategoryUndoToken>;
+  changeCategoriesVerified: (ids: string[], category: string, expectedCategory?: string) => Promise<CategoryUndoToken>;
   undoCategoriesVerified: (token: CategoryUndoToken) => Promise<void>;
   isHydrated: boolean;
 
@@ -366,8 +366,8 @@ export const AppDataProvider = ({ children }: { children: React.ReactNode }) => 
     return result;
   }, [hydrateVerifiedTransactions]);
 
-  const changeCategoriesVerified = useCallback(async (ids: string[], category: string) => {
-    const result = changeTransactionCategories(ids, category);
+  const changeCategoriesVerified = useCallback(async (ids: string[], category: string, expectedCategory?: string) => {
+    const result = changeTransactionCategories(ids, category, undefined, expectedCategory);
     hydrateVerifiedTransactions(result.data);
     return result.undoToken;
   }, [hydrateVerifiedTransactions]);

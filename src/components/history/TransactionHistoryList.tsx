@@ -55,7 +55,7 @@ export function TransactionHistoryList({
           title={hasBaseTransactions ? 'No transactions match the filters' : 'No transactions yet'}
           description={
             hasBaseTransactions
-              ? 'Adjust search, categories, period, or sort to broaden the list.'
+              ? 'Adjust search or filters to broaden the list.'
               : 'Add your first transaction to start building history.'
           }
           action={hasBaseTransactions ? undefined : { label: 'Add transaction', to: '/add' }}

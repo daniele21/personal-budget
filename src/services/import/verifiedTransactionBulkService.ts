@@ -40,6 +40,7 @@ export interface ImportUndoToken {
 
 export interface CategoryUndoToken {
   previousCategories: ReadonlyArray<Readonly<{ id: string; category: string }>>;
+  appliedCategory: string;
 }
 
 export interface VerifiedTransactionMutationResult {
@@ -235,12 +236,19 @@ export function changeTransactionCategories(
   ids: readonly string[],
   category: string,
   repository: VerifiedBulkTransactionRepository = appDataRepository,
+  expectedCategory?: string,
 ): ChangeCategoriesResult {
   const current = repository.loadAppDataStrict();
   if (!current.categories.includes(category) || current.archivedCategories.includes(category)) {
     throw new VerifiedTransactionBulkError('invalid_category', 'Choose an active category.');
   }
   const selected = new Set(ids);
+  if (expectedCategory !== undefined) {
+    const currentSelection = current.transactions.filter(tx => selected.has(tx.id));
+    if (currentSelection.length !== selected.size || currentSelection.some(tx => tx.category !== expectedCategory)) {
+      throw new VerifiedTransactionBulkError('ledger_changed', 'The selected entries changed. Review them again before applying a category.');
+    }
+  }
   const previousCategories: Array<{ id: string; category: string }> = [];
   const nextTransactions = current.transactions.map((transaction) => {
     if (!selected.has(transaction.id) || transaction.category === category) return transaction;
@@ -253,7 +261,7 @@ export function changeTransactionCategories(
   return {
     data,
     changedIds: previousCategories.map(({ id }) => id),
-    undoToken: { previousCategories },
+    undoToken: { previousCategories, appliedCategory: category },
   };
 }
 
@@ -263,6 +271,10 @@ export function undoTransactionCategoryChange(
 ): VerifiedTransactionMutationResult {
   const current = repository.loadAppDataStrict();
   const previous = new Map(token.previousCategories.map((entry) => [entry.id, entry.category]));
+  const selection = current.transactions.filter(tx => previous.has(tx.id));
+  if (selection.length !== previous.size || selection.some(tx => tx.category !== token.appliedCategory)) {
+    throw new VerifiedTransactionBulkError('ledger_changed', 'A transaction category changed since this action. Nothing was undone.');
+  }
   const nextTransactions = current.transactions.map((transaction) => {
     const category = previous.get(transaction.id);
     return category === undefined ? transaction : { ...transaction, category };

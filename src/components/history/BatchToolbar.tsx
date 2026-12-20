@@ -3,6 +3,7 @@ import { Button } from '../ui';
 
 interface BatchToolbarProps {
   selectionMode: boolean;
+  busy?: boolean;
   selectedCount: number;
   visibleCount: number;
   categories: string[];
@@ -16,6 +17,7 @@ interface BatchToolbarProps {
 
 export function BatchToolbar({
   selectionMode,
+  busy = false,
   selectedCount,
   visibleCount,
   categories,
@@ -38,6 +40,7 @@ export function BatchToolbar({
         <div className="flex flex-wrap items-center gap-2">
           <select
             value={batchCategory}
+            disabled={busy}
             onChange={(event) => onBatchCategoryChange(event.target.value)}
             className="min-h-10 rounded-xl border-none bg-surface-container-lowest px-3 text-xs font-bold text-on-surface focus:ring-2 focus:ring-primary"
             aria-label="Batch category"
@@ -46,14 +49,14 @@ export function BatchToolbar({
               <option key={category} value={category}>{category}</option>
             ))}
           </select>
-          <Button size="sm" variant="secondary" onClick={onSelectVisible} disabled={visibleCount === 0}>
+          <Button size="sm" variant="secondary" onClick={onSelectVisible} disabled={busy || visibleCount === 0}>
             Select visible
           </Button>
-          <Button size="sm" variant="secondary" onClick={onChangeCategory} disabled={selectedCount === 0 || !batchCategory}>
+          <Button size="sm" variant="secondary" onClick={onChangeCategory} disabled={busy || selectedCount === 0 || !batchCategory}>
             Change category
           </Button>
-          <Button size="sm" variant="ghost" onClick={onClear} disabled={selectedCount === 0}>Clear</Button>
-          <Button size="sm" variant="ghost" onClick={onExit}>Done selecting</Button>
+          <Button size="sm" variant="ghost" onClick={onClear} disabled={busy || selectedCount === 0}>Clear</Button>
+          <Button size="sm" variant="ghost" onClick={onExit} disabled={busy}>Done selecting</Button>
         </div>
       </div>
     </section>

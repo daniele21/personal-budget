@@ -8,7 +8,6 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useToast } from '../components/Toast';
 import { useApp } from '../context/AppContext';
 import {
-  calculateTotals,
   filterByAnalyticsLens,
   formatMonthLabel,
   safeToSpendByLens,
@@ -21,6 +20,7 @@ import { haptics } from '../utils/haptics';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { pageTransition } from '../utils/motion';
 import { getCategoryTheme } from '../config/categoryThemes';
+import { categoryBudgetAllowance } from '../domain/financialAwareness';
 
 // ─── BudgetsPage ──────────────────────────────────────────────────────────
 
@@ -59,10 +59,10 @@ export const BudgetsPage = () => {
   }, []);
 
   // ── Helpers ──────────────────────────────────────────────────────────
-  const getSpentForCategory = (category: string, selectedLens: 'actual' | 'normalized' = lens) =>
-    calculateTotals(
-      filterByAnalyticsLens(monthlyTransactions, selectedLens).filter((t) => t.category === category),
-    ).expenses;
+  const today = new Date();
+  const scopedTransactions = useMemo(() => filterByAnalyticsLens(monthlyTransactions, lens), [monthlyTransactions, lens]);
+  const operationalBudgets = budgets.map(budget => categoryBudgetAllowance(budget, scopedTransactions, selectedMonth, today));
+  const getSpentForCategory = (category: string) => operationalBudgets.find(budget => budget.category === category)?.spent ?? 0;
 
   const safeToSpend = useMemo(
     () => safeToSpendByLens(monthlyBudget, monthlyTransactions, lens),
@@ -121,14 +121,7 @@ export const BudgetsPage = () => {
   const remainingPercent = Math.max(0, 100 - progress);
 
   // ── Alerts: budgets near/at limit ───────────────────────────────────
-  const alerts = budgets
-    .map((b) => ({
-      category: b.category,
-      spent: getSpentForCategory(b.category),
-      limit: b.limit,
-      percent: b.limit > 0 ? Math.round((getSpentForCategory(b.category) / b.limit) * 100) : 0,
-    }))
-    .filter((b) => b.percent >= 80);
+  const alerts = operationalBudgets.filter(b => b.limit > 0 && b.status !== 'ok');
 
   // ─────────────────────────────────────────────────────────────────────
   return (
@@ -207,9 +200,9 @@ export const BudgetsPage = () => {
         {budgets.length > 0 ? (
           <Card className="space-y-0 p-3">
           <div className="space-y-0 divide-y divide-outline-variant/20">
-            {budgets.map((budget) => {
-              const spent = getSpentForCategory(budget.category);
-              const budgetProgress = budget.limit > 0 ? Math.round((spent / budget.limit) * 100) : 0;
+            {operationalBudgets.map((budget) => {
+              const spent = budget.spent;
+              const budgetProgress = budget.percent;
               const theme = getCategoryTheme(budget.category);
 
               return (
@@ -232,7 +225,7 @@ export const BudgetsPage = () => {
                           setNewLimit(budget.limit.toString());
                           setIsAdding(true);
                         }}
-                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+                        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
                         aria-label={`Edit ${budget.category} budget`}
                       >
                         <ChevronRight className="h-3.5 w-3.5" />
@@ -248,7 +241,7 @@ export const BudgetsPage = () => {
                       aria-valuenow={Math.min(100, budgetProgress)}
                       aria-valuemin={0}
                       aria-valuemax={100}
-                      aria-label={`${budget.category}: ${budgetProgress}%`}
+                      aria-label={`${budget.category}: ${Math.round(budgetProgress)}%`}
                     >
                       <div
                         className="h-full rounded-full transition-all duration-700"
@@ -273,8 +266,12 @@ export const BudgetsPage = () => {
                           : 'text-on-surface-variant',
                       )}
                     >
-                      {budgetProgress}%
+                      {Math.round(budgetProgress)}%
                     </span>
+                  </div>
+                  <div className="flex flex-wrap justify-between gap-2 text-xs text-on-surface-variant">
+                    <span className={budget.over > 0 ? 'font-bold text-tertiary' : 'font-semibold'}>{budget.over > 0 ? `${formatCurrency(budget.over)} over limit` : `${formatCurrency(budget.remaining)} left`}</span>
+                    {budget.daily !== null && <span>{formatCurrency(budget.daily)} / day of remaining limit</span>}
                   </div>
 
                 </div>
@@ -315,8 +312,8 @@ export const BudgetsPage = () => {
               <p className="min-w-0 flex-1 text-sm font-semibold text-on-surface">
                 <span className="font-bold">{alert.category}</span>
                 {alert.percent >= 100
-                  ? ': over budget.'
-                  : `: you're at ${alert.percent}% of your budget.`}
+                  ? ': budget limit reached.'
+                  : `: you're at ${Math.round(alert.percent)}% of your budget.`}
               </p>
             </div>
           ))}
