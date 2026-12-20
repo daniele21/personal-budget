@@ -23,7 +23,7 @@ const sha = value => /^[0-9a-f]{40}$/.test(value ?? '');
 const id = value => Number.isSafeInteger(value) && value > 0;
 const sameRepo = (value, repo) => value === repo;
 const fixBranch = value => /^fix\/[A-Za-z0-9._/-]+$/.test(value ?? '');
-const environment = 'aura-hosted-v1-ubuntu-node22-jdk21-api36-google-apis-x86_64-playwright-3';
+const environment = 'aura-hosted-v2-browser-ubuntu26.04-node22-jdk21-api36-google-apis-x86_64-playwright1.66.1-r2413-3';
 
 export function candidateIdentity(report, meta) {
   return {

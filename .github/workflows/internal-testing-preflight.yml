@@ -119,7 +119,7 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2, 3]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     env:
       VITE_FIREBASE_API_KEY: AIzaSyA1234567890abcdefghijklmnopqrstuv
@@ -144,7 +144,33 @@ jobs:
       - name: Install Playwright browsers and system dependencies
         run: npx playwright install --with-deps chromium webkit
       - name: Browser E2E
+        env:
+          DEBUG: pw:browser
         run: npm run test:e2e -- --shard=${{ matrix.shard }}/3
+      - name: Collect browser host diagnostics
+        if: always() && !cancelled()
+        shell: bash
+        run: |
+          mkdir -p browser-diagnostics
+          {
+            cat /etc/os-release
+            free -h
+            df -h .
+            npx --no-install playwright --version || true
+            sudo journalctl -k -b --no-pager | grep -Ei 'oom|out of memory|killed process|segfault|webkit|webprocess|coredump' || true
+          } > browser-diagnostics/host.txt
+          cat browser-diagnostics/host.txt
+      - name: Retain synthetic browser diagnostics
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aura-browser-shard-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
+          path: |
+            browser-diagnostics/
+            test-results/
+            playwright-report/
+          if-no-files-found: warn
+          retention-days: 7
 
   web:
     # Preserve the existing check name while the browser execution is sharded.

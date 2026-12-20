@@ -23,7 +23,7 @@ Available actions:
 3. Passphrase protection is selected by default. The passphrase must contain 10–1,024 characters and cannot be recovered by Aura.
 4. Plaintext export requires explicit acknowledgement that financial data and attachments will be readable.
 5. Aura validates, builds, encrypts when selected, and reads the generated blob back through the production archive reader.
-6. The browser download begins only after self-verification. Temporary object URLs are revoked immediately after dispatching the download.
+6. The browser download begins only after self-verification. Temporary object URLs are retained for a bounded 60-second grace period after dispatch, then revoked (or released by document teardown). A browser download request is not proof of filesystem completion.
 
 An incomplete referenced attachment blocks export because the resulting file would not satisfy the complete-backup promise.
 

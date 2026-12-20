@@ -69,7 +69,7 @@ describe('ExportArchiveDialog', () => {
       passphrase: 'secure archive phrase',
     }));
     expect(mocks.downloadPortableArchive).toHaveBeenCalledWith(archive);
-    expect(await screen.findByText('Archive verified and downloaded.')).toBeInTheDocument();
+    expect(await screen.findByText('Archive verified. Download requested.')).toBeInTheDocument();
   });
 
   it('requires an explicit readable-data warning acknowledgement for plaintext export', async () => {
