@@ -208,7 +208,7 @@ export function ExportArchiveDialog({ isOpen, data, onClose }: ExportArchiveDial
           )}
 
           {busy && <div role="status" className="flex items-center gap-2 text-sm text-on-surface"><Loader2 className="h-4 w-4 animate-spin" />{PHASE_LABELS[phase]}</div>}
-          {completedFilename && <div role="status" className="flex items-start gap-2 rounded-xl bg-secondary/10 p-3 text-sm text-on-surface"><CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-secondary" /><span><strong>Archive verified and downloaded.</strong><br /><span className="text-xs text-on-surface-variant">{completedFilename}</span></span></div>}
+          {completedFilename && <div role="status" className="flex items-start gap-2 rounded-xl bg-secondary/10 p-3 text-sm text-on-surface"><CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-secondary" /><span><strong>Archive verified. Download requested.</strong><br /><span className="text-xs text-on-surface-variant">{completedFilename}. Check your downloads before relying on this copy.</span></span></div>}
           {error && <div role="alert" className="rounded-xl bg-tertiary/10 p-3 text-sm text-tertiary">{error}</div>}
 
           <Button fullWidth disabled={!canExport} onClick={() => void exportArchive()}>

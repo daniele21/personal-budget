@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { E2E_ARCHIVE_PASSPHRASE } from './fixtures/portableWorkspace';
 import {
   continueToRestore,
+  downloadToBuffer,
   exportEncryptedArchive,
   openArchiveImport,
   readCanonicalWorkspace,
@@ -86,7 +87,8 @@ test.describe('Aura portable archive recovery', () => {
       window.localStorage.setItem('aura_transactions', JSON.stringify(transactions));
     });
     await page.reload();
-    expect((await readCanonicalWorkspace(page)).data.transactions
+    const changed = await readCanonicalWorkspace(page);
+    expect(changed.data.transactions
       .find(({ id }) => id === 'e2e-tx-receipt')?.title)
       .toBe('Workspace changed after export');
 
@@ -102,9 +104,24 @@ test.describe('Aura portable archive recovery', () => {
     const safetyDownload = page.waitForEvent('download');
     const reloaded = page.waitForEvent('load');
     await dialog.getByRole('button', { name: 'Download safety copy and replace data' }).click();
-    expect((await safetyDownload).suggestedFilename()).toMatch(/\.aura$/);
+    const safety = await downloadToBuffer(await safetyDownload);
+    expect(safety.name).toMatch(/^aura-safety-before-restore-.*\.aura$/);
+    expect(safety.buffer.subarray(0, 8).toString('utf8')).toBe('AURAARC1');
     await reloaded;
 
     await expect.poll(() => readCanonicalWorkspace(page)).toEqual(original);
+    // Read the downloaded bytes with the production archive reader, not just
+    // the suggested filename. The copy must contain the pre-replacement data.
+    const decoded = await page.evaluate(async ({ bytes, passphrase }) => {
+      const readerModule = '/src/services/archive/archiveReader.ts';
+      const { readPortableArchive } = await import(readerModule);
+      const result = await readPortableArchive(new Blob([new Uint8Array(bytes)]), { passphrase });
+      return {
+        data: result.data,
+        preferences: result.preferences,
+        attachmentDataUrl: result.attachments.get('e2e-tx-receipt')?.dataUrl ?? null,
+      };
+    }, { bytes: [...safety.buffer], passphrase: E2E_ARCHIVE_PASSPHRASE });
+    expect(decoded).toEqual(changed);
   });
 });

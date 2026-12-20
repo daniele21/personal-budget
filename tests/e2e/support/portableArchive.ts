@@ -119,7 +119,8 @@ export async function readCanonicalWorkspace(page: Page): Promise<CanonicalWorks
   }, { keys: STORAGE_KEYS, attachmentId: E2E_ATTACHMENT.transactionId });
 }
 
-async function downloadToBuffer(download: Download): Promise<DownloadedArchive> {
+export async function downloadToBuffer(download: Download): Promise<DownloadedArchive> {
+  expect(await download.failure()).toBeNull();
   const path = await download.path();
   if (!path) throw new Error('Playwright did not expose the downloaded archive path.');
   return {
@@ -143,7 +144,7 @@ export async function exportEncryptedArchive(page: Page): Promise<DownloadedArch
   const downloadPromise = page.waitForEvent('download');
   await dialog.getByRole('button', { name: 'Create and download archive' }).click();
   const archive = await downloadToBuffer(await downloadPromise);
-  await expect(dialog.getByText('Archive verified and downloaded.')).toBeVisible();
+  await expect(dialog.getByText('Archive verified. Download requested.')).toBeVisible();
   await dialog.getByRole('button', { name: 'Close' }).click();
   return archive;
 }

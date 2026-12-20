@@ -24,7 +24,7 @@ Record exact device, OS, browser version, installed/browser mode, date, tester, 
 
 Start browser automation with `npm run dev:e2e`. The server is loopback-only at `http://127.0.0.1:4173` and exposes the synthetic, non-admin `Aura E2E Test User` (`e2e-user@aura.invalid`). An E2E build is intentionally forbidden. Manual installed-PWA acceptance continues against the normal authenticated build because the bypass cannot be packaged.
 
-The full browser matrix is run with `npm run test:e2e`; `npm run test:full` also runs TypeScript, Vitest, and the production build. Failure traces, screenshots, and videos are written to ignored local Playwright result directories and must contain synthetic data only.
+The full browser matrix is run with `npm run test:e2e`; `npm run test:full` also runs TypeScript, Vitest, and the production build. Failure traces, screenshots, and videos are written to ignored local Playwright result directories and must contain synthetic data only. Hosted preflight retains per-shard reports, test results and host diagnostics for seven days, including retry evidence; no real user archives are permitted.
 
 Use synthetic data only:
 

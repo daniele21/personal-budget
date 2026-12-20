@@ -204,23 +204,32 @@ test.describe('deterministic transaction import M4', () => {
     ]);
   });
 
+});
+
+test.describe('deterministic transaction CSV export', () => {
   test('exports existing transaction CSV with formula-safe string fields', async ({ page }) => {
     const unsafe = syntheticTransaction('safe-export', {
       title: '=SUM(1,1)',
       description: '@HYPERLINK("https://invalid.example")',
     });
-    await page.goto('/');
-    await page.evaluate((transaction) => {
-      localStorage.setItem('aura_transactions', JSON.stringify([transaction]));
-    }, unsafe);
+    // Seed before React mounts so its hydration effect cannot overwrite the fixture.
+    await seedImportWorkspace(page, [unsafe]);
     await page.goto('/data');
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('aura_transactions') ?? '[]')))
+      .toEqual([expect.objectContaining(unsafe)]);
     const downloadPromise = page.waitForEvent('download');
     await page.getByRole('button', { name: 'Export transactions CSV' }).click();
     const download = await downloadPromise;
     const stream = await download.createReadStream();
     const chunks: Buffer[] = [];
     for await (const chunk of stream) chunks.push(Buffer.from(chunk));
-    const csv = Buffer.concat(chunks).toString('utf8');
+    expect(await download.failure()).toBeNull();
+    const path = await download.path();
+    if (!path) throw new Error('CSV download path unavailable');
+    const bytes = await readFile(path);
+    expect(bytes.length).toBeGreaterThan(0);
+    expect(Buffer.concat(chunks)).toEqual(bytes);
+    const csv = bytes.toString('utf8');
     expect(csv).toContain("'=SUM(1,1)");
     expect(csv).toContain("'@HYPERLINK");
   });
