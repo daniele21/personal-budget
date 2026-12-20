@@ -216,7 +216,7 @@ test.describe('deterministic transaction CSV export', () => {
     await seedImportWorkspace(page, [unsafe]);
     await page.goto('/data');
     await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('aura_transactions') ?? '[]')))
-      .toEqual([expect.objectContaining(unsafe)]);
+      .toEqual([expect.objectContaining({ ...unsafe })]);
     const downloadPromise = page.waitForEvent('download');
     await page.getByRole('button', { name: 'Export transactions CSV' }).click();
     const download = await downloadPromise;
