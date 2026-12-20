@@ -13,12 +13,30 @@ test.describe('Financial Awareness journeys', () => {
     ]);
     await page.goto('/history');
     await page.getByRole('button', { name: 'Review all' }).click();
+    // Regression: the Reset control previously expanded mobile layout from
+    // 320 to 402 CSS px before the sheet was even opened.
+    const expectNoHorizontalOverflow = async () => {
+      const expectedWidth = page.viewportSize()!.width;
+      await expect.poll(() => page.evaluate(width => {
+        const root = document.documentElement;
+        return window.innerWidth <= width + 1 && root.scrollWidth <= root.clientWidth + 1;
+      }, expectedWidth)).toBe(true);
+    };
+    await expectNoHorizontalOverflow();
     await page.getByRole('button', { name: 'Filters', exact: true }).click();
     const filters = page.getByRole('dialog', { name: 'Filters' });
     await filters.getByLabel('Minimum amount (€)').fill('20');
     await filters.getByLabel('Maximum amount (€)').fill('30');
     await filters.getByLabel('Payment method').selectOption('Cash');
-    await filters.getByRole('button', { name: 'Done', exact: true }).click();
+    await expectNoHorizontalOverflow();
+    const done = filters.getByRole('button', { name: 'Done', exact: true });
+    await expect(done).toBeInViewport({ ratio: 1 });
+    await expect.poll(() => done.evaluate(element => {
+      const rect = element.getBoundingClientRect();
+      const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      return hit !== null && element.contains(hit);
+    })).toBe(true);
+    await done.click();
     await expect(filters).not.toBeVisible();
     const review = page.getByRole('region', { name: 'Category review' });
     await expect(review.getByText('Café Roma · 1 entry')).toBeVisible();

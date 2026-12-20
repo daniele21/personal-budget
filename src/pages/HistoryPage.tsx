@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   CalendarRange,
@@ -96,35 +97,24 @@ function FilterSheet({
   subtitle,
   onClose,
   children,
+  footer,
 }: {
   isOpen: boolean;
   title: string;
   subtitle?: string;
   onClose: () => void;
   children: React.ReactNode;
+  footer: React.ReactNode;
 }) {
   const dialogRef = useRef<HTMLDivElement>(null);
   useFocusTrap(dialogRef, isOpen, onClose);
 
-  useEffect(() => {
-    if (!isOpen) return;
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
-
-  return (
+  // Render outside the animated page so fixed positioning is viewport-relative.
+  const sheet = (
     <AnimatePresence>
       {isOpen && (
         <div
           className="fixed inset-0 z-[170] flex items-end justify-center bg-black/45 p-3 backdrop-blur-sm sm:items-center sm:p-6"
-          role="dialog"
-          aria-modal="true"
-          aria-label={title}
         >
           <motion.button
             type="button"
@@ -137,13 +127,16 @@ function FilterSheet({
           />
           <motion.div
             ref={dialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label={title}
             initial={{ opacity: 0, y: 24, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 16, scale: 0.98 }}
-            className="relative z-10 max-h-[calc(100vh-1.5rem)] w-full max-w-lg overflow-y-auto rounded-3xl border border-outline-variant/10 bg-surface-container-lowest p-5 shadow-2xl sm:max-h-[min(80vh,48rem)]"
+            className="relative z-10 flex min-w-0 w-full max-w-lg max-h-[calc(100dvh-1.5rem)] flex-col overflow-hidden rounded-3xl border border-outline-variant/10 bg-surface-container-lowest shadow-2xl sm:max-h-[min(80dvh,48rem)]"
           >
-            <div className="mb-5 flex items-start justify-between gap-4">
-              <div>
+            <div className="flex shrink-0 items-start justify-between gap-3 px-4 pb-3 pt-4 sm:px-5">
+              <div className="min-w-0 break-words">
                 <p className="text-micro font-bold text-primary">History controls</p>
                 <h3 className="font-headline text-xl font-extrabold text-on-surface">{title}</h3>
                 {subtitle && <p className="mt-1 text-xs leading-relaxed text-on-surface-variant">{subtitle}</p>}
@@ -151,18 +144,24 @@ function FilterSheet({
               <button
                 type="button"
                 onClick={onClose}
-                className="rounded-full p-2 text-on-surface-variant hover:bg-surface-container-high"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-on-surface-variant hover:bg-surface-container-high"
                 aria-label={`Close ${title}`}
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            {children}
+            <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-3 sm:px-5">
+              {children}
+            </div>
+            <div className="shrink-0 border-t border-outline-variant/20 bg-surface-container-lowest px-4 pb-3 pt-3 sm:px-5">
+              {footer}
+            </div>
           </motion.div>
         </div>
       )}
     </AnimatePresence>
   );
+  return typeof document === 'undefined' ? sheet : createPortal(sheet, document.body);
 }
 
 export const HistoryPage = () => {
@@ -564,9 +563,11 @@ export const HistoryPage = () => {
       className="space-y-4 pb-24"
     >
       <section data-tour-id="history-controls" className="flex flex-col gap-2">
-        <div className="order-2 flex items-center justify-between gap-2">
+        <div className="order-2 flex min-w-0 flex-wrap items-center justify-between gap-2">
           <SegmentedControl
             ariaLabel="Transaction type filter"
+            className="min-w-0 max-w-full basis-full sm:basis-auto sm:flex-1"
+            optionClassName="min-w-0 px-3"
             value={transactionTypeFilter}
             onChange={setTransactionTypeFilter}
             options={[
@@ -575,7 +576,7 @@ export const HistoryPage = () => {
               { value: 'expense', label: 'Expenses' },
             ]}
           />
-          <div className="flex items-center gap-1.5">
+          <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">
             <Button
               size="sm"
               variant="ghost"
@@ -590,7 +591,7 @@ export const HistoryPage = () => {
               <button
                 type="button"
                 onClick={resetFilters}
-                className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-outline-variant/10 bg-surface-container-lowest px-3 py-1.5 text-xs font-bold text-on-surface-variant shadow-sm transition-all hover:bg-error/10 hover:text-error"
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-outline-variant/10 bg-surface-container-lowest px-3 py-1.5 text-xs font-bold text-on-surface-variant shadow-sm transition-all hover:bg-error/10 hover:text-error"
               >
                 <X className="h-3.5 w-3.5" />
                 <span>Reset</span>
@@ -599,8 +600,8 @@ export const HistoryPage = () => {
           </div>
         </div>
 
-        <div className="order-1 flex items-center gap-2">
-          <div className="relative flex-grow group">
+        <div className="order-1 flex min-w-0 items-center gap-2">
+          <div className="relative min-w-0 flex-1 group">
             <div className="absolute inset-y-0 left-3 flex items-center pointer-events-none">
               <Search className="w-4 h-4 text-on-surface-variant/50" />
             </div>
@@ -616,7 +617,7 @@ export const HistoryPage = () => {
             type="button"
             onClick={() => setIsFiltersSheetOpen(true)}
             className={cn(
-              'inline-flex h-11 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold shadow-sm transition-all',
+              'inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold shadow-sm transition-all',
               selectedCategories.length > 0 || periodPreset !== 'current-month' || minAmount !== '' || maxAmount !== '' || paymentMethod !== '' || attachment !== 'all'
                 ? 'border-primary bg-primary text-on-primary'
                 : 'border-outline-variant/10 bg-surface-container-lowest text-on-surface',
@@ -635,10 +636,10 @@ export const HistoryPage = () => {
                   key={chip.key}
                   type="button"
                   onClick={chip.onRemove}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-primary/10 bg-primary/5 px-3 py-1.5 text-[11px] font-bold text-primary transition-colors hover:bg-primary/10"
+                  className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full border border-primary/10 bg-primary/5 px-3 py-1.5 text-[11px] font-bold text-primary transition-colors hover:bg-primary/10"
                 >
-                  <span>{chip.label}</span>
-                  <X className="h-3 w-3" />
+                  <span className="min-w-0 break-all text-left">{chip.label}</span>
+                  <X className="h-3 w-3 shrink-0" />
                 </button>
               ))}
             </div>
@@ -756,6 +757,16 @@ export const HistoryPage = () => {
         title="Filters"
         subtitle="Refine the history by category, period, amount or payment method."
         onClose={() => setIsFiltersSheetOpen(false)}
+        footer={<div className="flex flex-wrap items-center justify-between gap-2">
+            <button type="button" onClick={resetFilters}
+              className="min-h-11 rounded-full px-4 py-2 text-xs font-bold text-on-surface-variant transition-colors hover:bg-surface-container-high">
+              Reset filters
+            </button>
+            <button type="button" onClick={() => setIsFiltersSheetOpen(false)}
+              className="min-h-11 rounded-full bg-primary px-5 py-2 text-xs font-bold text-on-primary transition-colors hover:bg-primary/90">
+              Done
+            </button>
+          </div>}
       >
         <div className="space-y-4">
           <div>
@@ -849,6 +860,7 @@ export const HistoryPage = () => {
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Input
                 label="From"
+                className="min-w-0 max-w-full"
                 type="date"
                 value={startDate}
                 onChange={(e) => {
@@ -858,6 +870,7 @@ export const HistoryPage = () => {
               />
               <Input
                 label="To"
+                className="min-w-0 max-w-full"
                 type="date"
                 value={endDate}
                 onChange={(e) => {
@@ -906,22 +919,6 @@ export const HistoryPage = () => {
                 </button>
               ))}
             </div>
-          </div>
-          <div className="flex items-center justify-between gap-3">
-            <button
-              type="button"
-              onClick={resetFilters}
-              className="rounded-full px-4 py-2 text-xs font-bold text-on-surface-variant transition-all hover:bg-surface-container-high"
-            >
-              Reset filters
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsFiltersSheetOpen(false)}
-              className="rounded-full bg-primary px-4 py-2 text-xs font-bold text-on-primary transition-all hover:bg-primary/90"
-            >
-              Done
-            </button>
           </div>
         </div>
       </FilterSheet>
