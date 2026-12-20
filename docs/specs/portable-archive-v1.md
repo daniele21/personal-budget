@@ -33,7 +33,7 @@ An incomplete referenced attachment blocks export because the resulting file wou
 2. The complete archive is bounded, decrypted when needed, validated, migrated, normalized, and integrity-checked locally without persistence writes.
 3. Preview shows creation date, source version, encryption status, counts, and warnings.
 4. V1 offers replace only; merge and selective restore are not available.
-5. If meaningful current data exists, the user must confirm replacement and supply a passphrase for a separately downloaded, self-verified safety archive.
+5. If meaningful current data exists, the user must confirm replacement and supply a passphrase for a separately downloaded, self-verified encrypted safety archive. Aura requests the download on an explicit click, then requires selection of the saved file and an exact byte-for-byte match to the generated archive before a separate final replacement action. The service rechecks the file and current workspace before staging/commit; cancel or mismatch cannot start destructive writes.
 6. Previous and target snapshots are persisted in restore-scoped IndexedDB records. A localStorage journal records each destructive checkpoint.
 7. Core data, preferences, and staged attachments are committed, read back, and compared to the expected canonical fingerprint.
 8. Aura reloads only after verified completion. Startup recovery runs before normal providers hydrate if a journal remains after interruption.
@@ -84,7 +84,7 @@ Warnings may be accepted only when core financial data remains valid. Blocking s
 
 - encrypted and plaintext archives round-trip through the production reader;
 - wrong passphrase, tampering, invalid structure, future version, and oversize input fail without mutation;
-- existing meaningful data cannot be overwritten without confirmation and a verified safety-copy download;
+- existing meaningful data cannot be overwritten without confirmation and exact read-back of the user-selected saved safety copy; an incorrect file or changed workspace blocks replacement;
 - persisted data, preferences, references, and attachments match after restore and reload;
 - interruption at a journal checkpoint has a deterministic resume or rollback path;
 - `.aura` never reaches spreadsheet parsing or the transaction import review;

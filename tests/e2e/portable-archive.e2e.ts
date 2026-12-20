@@ -101,12 +101,30 @@ test.describe('Aura portable archive recovery', () => {
     await expect(dialog.getByLabel('Safety-copy passphrase')).toHaveValue(E2E_ARCHIVE_PASSPHRASE);
     await dialog.getByLabel(/I understand that current Aura data/).check();
 
+    await dialog.getByRole('button', { name: 'Prepare safety copy' }).click();
+    const replace = dialog.getByRole('button', { name: 'Replace with verified archive' });
+    await expect(replace).toBeDisabled();
     const safetyDownload = page.waitForEvent('download');
-    const reloaded = page.waitForEvent('load');
-    await dialog.getByRole('button', { name: 'Download safety copy and replace data' }).click();
+    await dialog.getByRole('button', { name: 'Download safety copy', exact: true }).click();
     const safety = await downloadToBuffer(await safetyDownload);
     expect(safety.name).toMatch(/^aura-safety-before-restore-.*\.aura$/);
     expect(safety.buffer.subarray(0, 8).toString('utf8')).toBe('AURAARC1');
+    expect(await readCanonicalWorkspace(page)).toEqual(changed);
+
+    const select = dialog.getByLabel('Select saved safety copy');
+    const wrong = Buffer.from(safety.buffer);
+    wrong[wrong.length - 1] ^= 0xff;
+    await select.setInputFiles({ name: safety.name, mimeType: 'application/octet-stream', buffer: wrong });
+    await expect(dialog.getByRole('alert')).toContainText('does not match');
+    await expect(replace).toBeDisabled();
+    expect(await readCanonicalWorkspace(page)).toEqual(changed);
+
+    await select.setInputFiles({ name: safety.name, mimeType: 'application/octet-stream', buffer: safety.buffer });
+    await expect(dialog.getByText('Saved safety copy verified.')).toBeVisible();
+    await expect(replace).toBeEnabled();
+    expect(await readCanonicalWorkspace(page)).toEqual(changed);
+    const reloaded = page.waitForEvent('load');
+    await replace.click();
     await reloaded;
 
     await expect.poll(() => readCanonicalWorkspace(page)).toEqual(original);

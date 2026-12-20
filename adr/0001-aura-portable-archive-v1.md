@@ -162,7 +162,7 @@ Startup recovery rules:
 - `rolling-back` or `failed`: continue rollback; do not attempt a new restore until rollback is verified.
 - `rolled-back` or `completed`: cleanup stale staging and remove the journal.
 
-When meaningful current data exists, Aura must build and self-verify both a recoverable local previous snapshot and a downloadable safety archive before replacement. Failure to create either blocks V1 restore; there is no unsafe override in V1.
+When meaningful current data exists, Aura must build and self-verify both a recoverable local previous snapshot and a downloadable safety archive before replacement. Failure to create either blocks V1 restore; there is no unsafe override in V1. As of the December 2026 safety-copy hardening, download dispatch alone is not acceptance: the user selects the saved encrypted file and the service verifies exact bytes against the generated archive before staging. A changed workspace invalidates the handoff, and cancellation leaves canonical data untouched. The in-document restore guard does not claim cross-tab transaction isolation.
 
 Automatic cloud backup remains suppressed from restore preparation until verified completion or verified rollback so empty or partial state cannot overwrite a valid remote backup.
 

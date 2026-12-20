@@ -1,6 +1,7 @@
 import { INITIAL_APP_DATA } from '../../data/model';
 import { STORAGE_KEYS } from '../../data/storageKeys';
 import {
+  AURA_ARCHIVE_CRYPTO,
   RestoreError,
   RestoreRollbackError,
   canonicalStringify,
@@ -21,10 +22,12 @@ import {
   buildPortableArchiveFromSnapshot,
   type BuiltPortableArchive,
 } from './archiveBuilder';
+import { matchesSafetyCopy } from './safetyCopyVerification';
 
 export type RestorePhase =
   | 'preparing'
   | 'creating-safety-copy'
+  | 'awaiting-safety-copy'
   | 'staging'
   | 'committing'
   | 'verifying'
@@ -35,7 +38,8 @@ export interface RestoreOptions {
   acceptWarnings?: boolean;
   confirmReplaceExisting?: boolean;
   safetyCopyPassphrase?: string;
-  onSafetyArchiveReady?: (archive: BuiltPortableArchive) => Promise<boolean>;
+  // Return the file explicitly selected after saving, or null to cancel.
+  onSafetyArchiveReady?: (archive: BuiltPortableArchive) => Promise<File | null>;
   onProgress?: (phase: RestorePhase) => void;
 }
 
@@ -145,9 +149,26 @@ async function cleanupCompletedRestore(journal: AuraRestoreJournalV1): Promise<v
   setRestoreFlag(false);
 }
 
+let restoreActive = false;
+
 export async function restorePreparedArchive(
   prepared: PreparedRestore,
   options: RestoreOptions = {},
+): Promise<RestoreResult> {
+  if (restoreActive || recoveryPromise) {
+    throw new RestoreError('restore_already_in_progress', 'Another Aura restore is in progress.');
+  }
+  restoreActive = true;
+  try {
+    return await restorePreparedArchiveInternal(prepared, options);
+  } finally {
+    restoreActive = false;
+  }
+}
+
+async function restorePreparedArchiveInternal(
+  prepared: PreparedRestore,
+  options: RestoreOptions,
 ): Promise<RestoreResult> {
   if (prepared.warnings.length > 0 && !options.acceptWarnings) {
     throw new RestoreError(
@@ -170,6 +191,13 @@ export async function restorePreparedArchive(
     const target = preparedSnapshot(prepared);
     const targetDataSha256 = await snapshotFingerprint(target);
     const hadExistingData = hasMeaningfulData(previous);
+    const previousHash = await snapshotFingerprint(previous);
+    const assertPreviousStillCurrent = async () => {
+      const current = await currentSnapshot();
+      if (current.warnings.length > 0 || await snapshotFingerprint(current) !== previousHash) {
+        throw new RestoreError('restore_source_changed', 'Current Aura data changed. Start the restore again to create a fresh safety copy.');
+      }
+    };
 
     if (hadExistingData) {
       if (!options.confirmReplaceExisting) {
@@ -190,23 +218,34 @@ export async function restorePreparedArchive(
           'A verified safety copy must be saved before replacing existing Aura data.',
         );
       }
+      const passphrase = options.safetyCopyPassphrase;
+      if (!passphrase || passphrase.length < AURA_ARCHIVE_CRYPTO.minPassphraseLength ||
+          passphrase.length > AURA_ARCHIVE_CRYPTO.maxPassphraseLength) {
+        throw new RestoreError('safety_copy_passphrase_required', 'A valid safety-copy passphrase is required.');
+      }
       options.onProgress?.('creating-safety-copy');
       const safetyArchive = await buildPortableArchiveFromSnapshot(previous, {
         passphrase: options.safetyCopyPassphrase,
       });
-      const accepted = await options.onSafetyArchiveReady({
+      if (!safetyArchive.encrypted) {
+        throw new RestoreError('safety_copy_incomplete', 'Aura could not encrypt the safety copy.');
+      }
+      options.onProgress?.('awaiting-safety-copy');
+      const savedFile = await options.onSafetyArchiveReady({
         ...safetyArchive,
         filename: safetyArchive.filename.replace('aura-backup-', 'aura-safety-before-restore-'),
       });
-      if (!accepted) {
-        throw new RestoreError(
-          'safety_copy_not_saved',
-          'Restore cancelled because the safety copy was not saved.',
-        );
+      if (!savedFile) {
+        throw new RestoreError('safety_copy_not_saved', 'Restore cancelled because the safety copy was not verified.');
+      }
+      if (!await matchesSafetyCopy(safetyArchive, savedFile)) {
+        throw new RestoreError('safety_copy_mismatch', 'The selected file does not match the generated safety copy.');
       }
       safetyCopyCreated = true;
     }
 
+    // The user may have taken time to save the file. Do not overwrite a changed workspace.
+    await assertPreviousStillCurrent();
     options.onProgress?.('staging');
     const previousSnapshotKey = await restoreJournalRepository.saveSnapshot(restoreId, 'previous', previous);
     const targetSnapshotKey = await restoreJournalRepository.saveSnapshot(restoreId, 'target', target);
@@ -228,6 +267,7 @@ export async function restorePreparedArchive(
     await attachmentRepository.stageAttachments(restoreId, target.attachments);
     journal = restoreJournalRepository.updateStatus(journal, 'attachments-staged');
 
+    await assertPreviousStillCurrent();
     options.onProgress?.('committing');
     journal = restoreJournalRepository.updateStatus(journal, 'data-committing');
     appDataRepository.saveAppDataStrict(target.data);
@@ -250,6 +290,18 @@ export async function restorePreparedArchive(
     if (!journal) {
       await restoreJournalRepository.cleanupRestore(restoreId).catch(() => undefined);
       setRestoreFlag(false);
+      throw error;
+    }
+    if (journal.status === 'prepared' || journal.status === 'rollback-staged' || journal.status === 'attachments-staged') {
+      // No canonical writes have happened. Discard only staging, never roll
+      // back the externally changed workspace to the old snapshot.
+      try {
+        await attachmentRepository.rollbackStagedAttachments(restoreId);
+        await cleanupCompletedRestore(journal);
+      } catch (cleanupError) {
+        // Keep the pre-commit journal for startup recovery.
+        throw new RestoreRollbackError(cleanupError);
+      }
       throw error;
     }
     if (journal.status === 'completed' || journal.status === 'verified') {
@@ -331,6 +383,7 @@ async function recoverInterruptedRestoreInternal(): Promise<void> {
 }
 
 export function recoverInterruptedRestore(): Promise<void> {
+  if (restoreActive) return Promise.reject(new RestoreError('restore_already_in_progress', 'Another Aura restore is in progress.'));
   recoveryPromise ??= recoverInterruptedRestoreInternal().finally(() => {
     recoveryPromise = null;
   });

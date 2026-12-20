@@ -51,7 +51,7 @@ For each supported target:
 7. Clear supported Aura data using the product flow and reload to an empty workspace.
 8. Import the archive, test one wrong passphrase, then unlock with the correct passphrase.
 9. Verify source metadata, counts, encryption state, and warnings before replacement.
-10. Confirm replace-only wording and safety-copy behavior when meaningful target data exists.
+10. Confirm replace-only wording; prepare and download the safety copy, select a wrong file and observe replacement blocked, select the exact downloaded file and confirm replacement explicitly. Verify cancellation before replacement preserves the existing workspace. Exercise the actual Android file picker and Downloads location on a signed internal build.
 11. Complete restore and allow the automatic reload.
 12. Compare IDs, amounts, categories, recurring links/overrides, goals, reminders, preferences, and receipt content to the fixture.
 13. Confirm no empty/partial state was pushed to cloud backup during restore.

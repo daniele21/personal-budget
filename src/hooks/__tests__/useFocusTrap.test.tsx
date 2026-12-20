@@ -6,6 +6,7 @@ import { useFocusTrap } from '../useFocusTrap';
 
 function FocusTrapHarness() {
   const [open, setOpen] = useState(false);
+  const [nextStep, setNextStep] = useState(false);
   const dialogRef = useRef<HTMLDivElement>(null);
   useFocusTrap(dialogRef, open, () => setOpen(false));
 
@@ -15,7 +16,8 @@ function FocusTrapHarness() {
       {open && (
         <div ref={dialogRef} role="dialog" aria-label="Archive dialog">
           <button type="button" onClick={() => setOpen(false)}>Close archive dialog</button>
-          <button type="button">Last action</button>
+          <button type="button" disabled={nextStep} onClick={() => setNextStep(true)}>Last action</button>
+          {nextStep && <button type="button">New step action</button>}
         </div>
       )}
     </>
@@ -39,5 +41,19 @@ describe('useFocusTrap', () => {
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(opener).toHaveFocus();
+  });
+
+  it('recomputes the focus boundary when modal actions change', async () => {
+    const user = userEvent.setup();
+    render(<FocusTrapHarness />);
+    await user.click(screen.getByRole('button', { name: 'Open archive dialog' }));
+    await user.click(screen.getByRole('button', { name: 'Last action' }));
+    const first = screen.getByRole('button', { name: 'Close archive dialog' });
+    const newLast = screen.getByRole('button', { name: 'New step action' });
+    first.focus();
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+    expect(newLast).toHaveFocus();
+    fireEvent.keyDown(document, { key: 'Tab' });
+    expect(first).toHaveFocus();
   });
 });

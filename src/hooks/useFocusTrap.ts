@@ -19,26 +19,33 @@ export function useFocusTrap<T extends HTMLElement>(ref: RefObject<T | null>, ac
   useEffect(() => {
     if (!active) return;
 
-    const root = ref.current;
+    const root: HTMLElement | null = ref.current;
     if (!root) return;
     const previouslyFocused = document.activeElement instanceof HTMLElement
       ? document.activeElement
       : null;
 
-    const focusable = Array.from(root.querySelectorAll(FOCUSABLE_SELECTOR)) as HTMLElement[];
+    const getFocusable = (): HTMLElement[] => Array.from(root.querySelectorAll(FOCUSABLE_SELECTOR))
+      .filter((element): element is HTMLElement => element instanceof HTMLElement &&
+        !element.matches(':disabled, [hidden]') && !element.closest('[hidden], [inert]'));
     const preferredFocus = root.querySelector('[data-autofocus="true"]') as HTMLElement | null;
-    const first = focusable[0];
-    const last = focusable[focusable.length - 1];
-    (preferredFocus ?? first)?.focus();
+    (preferredFocus ?? getFocusable()[0])?.focus();
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         onEscapeRef.current?.();
         return;
       }
-      if (event.key !== 'Tab' || focusable.length === 0) return;
-
-      if (event.shiftKey && document.activeElement === first) {
+      if (event.key !== 'Tab') return;
+      // Modal steps can add, remove or disable controls while open.
+      const focusable = getFocusable();
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (!first) { event.preventDefault(); return; }
+      if (!root.contains(document.activeElement) || !focusable.includes(document.activeElement as HTMLElement)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first)?.focus();
+      } else if (event.shiftKey && document.activeElement === first) {
         event.preventDefault();
         last?.focus();
       } else if (!event.shiftKey && document.activeElement === last) {

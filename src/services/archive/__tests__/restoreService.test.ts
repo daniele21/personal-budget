@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   snapshots: new Map<string, PortableSnapshot>(),
   failPreferenceSaveOnce: false,
   failSnapshotSaveOnce: false,
+  changeDuringStage: false,
   statusHistory: [] as AuraRestoreJournalV1['status'][],
   safetyBuilder: vi.fn(),
 }));
@@ -65,6 +66,7 @@ vi.mock('../../../repositories/attachmentRepository', () => ({
     }),
     stageAttachments: async (_restoreId: string, attachments: typeof TEST_ATTACHMENT[]) => {
       mocks.staged = structuredClone(attachments);
+      if (mocks.changeDuringStage) mocks.data.transactions[0].title = 'Changed during staging';
     },
     commitStagedAttachments: async () => {
       mocks.attachments = structuredClone(mocks.staged);
@@ -165,6 +167,7 @@ beforeEach(() => {
   mocks.snapshots.clear();
   mocks.failPreferenceSaveOnce = false;
   mocks.failSnapshotSaveOnce = false;
+  mocks.changeDuringStage = false;
   mocks.statusHistory = [];
   mocks.safetyBuilder.mockReset();
 });
@@ -216,13 +219,14 @@ describe('restoreService', () => {
       blob: new Blob(['verified']),
       filename: 'aura-backup-2026-07-22.aura',
       manifest: { archiveId: 'safety' },
-      encrypted: false,
+      encrypted: true,
       byteLength: 8,
     });
-    const onSafetyArchiveReady = vi.fn().mockResolvedValue(true);
+    const onSafetyArchiveReady = vi.fn().mockResolvedValue(new File(['verified'], 'saved.aura'));
 
     const result = await restorePreparedArchive(await preparedRestore(), {
       confirmReplaceExisting: true,
+      safetyCopyPassphrase: 'safety passphrase',
       onSafetyArchiveReady,
     });
 
@@ -264,7 +268,7 @@ describe('restoreService', () => {
     await expect(restorePreparedArchive(await preparedRestore(), {
       confirmReplaceExisting: true,
       safetyCopyPassphrase: 'safety passphrase',
-      onSafetyArchiveReady: async () => false,
+      onSafetyArchiveReady: async () => null,
     })).rejects.toMatchObject({ code: 'safety_copy_not_saved' });
     expect(mocks.data).toEqual(previous);
 
@@ -279,12 +283,86 @@ describe('restoreService', () => {
     await restorePreparedArchive(emptyPrepared, {
       confirmReplaceExisting: true,
       safetyCopyPassphrase: 'safety passphrase',
-      onSafetyArchiveReady: async () => true,
+      onSafetyArchiveReady: async () => new File(['verified'], 'saved.aura'),
     });
 
     expect(mocks.data.transactions).toEqual([]);
     expect(mocks.data.accounts).toEqual([]);
     expect(mocks.attachments).toEqual([]);
+  });
+
+  it('rejects a wrong saved file and preserves the previous workspace', async () => {
+    mocks.data = structuredClone(TEST_APP_DATA);
+    const previous = structuredClone(mocks.data);
+    mocks.safetyBuilder.mockResolvedValue({
+      blob: new Blob(['verified']), filename: 'aura-backup-test.aura',
+      encrypted: true, byteLength: 8,
+    });
+    await expect(restorePreparedArchive(await preparedRestore(), {
+      confirmReplaceExisting: true,
+      safetyCopyPassphrase: 'safety passphrase',
+      onSafetyArchiveReady: async () => new File(['tampered'], 'saved.aura'),
+    })).rejects.toMatchObject({ code: 'safety_copy_mismatch' });
+    expect(mocks.data).toEqual(previous);
+    expect(mocks.statusHistory).toEqual([]);
+    expect(mocks.journal).toBeNull();
+    expect(localStorage.getItem(STORAGE_KEYS.restoreInProgress)).toBeNull();
+  });
+
+  it('rejects concurrent restore and preserves data changed while awaiting the saved file', async () => {
+    mocks.data = structuredClone(TEST_APP_DATA);
+    const target = await preparedRestore();
+    mocks.safetyBuilder.mockResolvedValue({
+      blob: new Blob(['verified']), filename: 'aura-backup-test.aura',
+      encrypted: true, byteLength: 8,
+    });
+    await expect(restorePreparedArchive(target, {
+      confirmReplaceExisting: true,
+      safetyCopyPassphrase: 'safety passphrase',
+      onSafetyArchiveReady: async () => {
+        await expect(restorePreparedArchive(target)).rejects.toMatchObject({ code: 'restore_already_in_progress' });
+        mocks.data.transactions[0].title = 'Changed during handoff';
+        return new File(['verified'], 'saved.aura');
+      },
+    })).rejects.toMatchObject({ code: 'restore_source_changed' });
+    expect(mocks.data.transactions[0].title).toBe('Changed during handoff');
+    expect(mocks.statusHistory).toEqual([]);
+    expect(mocks.journal).toBeNull();
+    expect(localStorage.getItem(STORAGE_KEYS.restoreInProgress)).toBeNull();
+  });
+
+  it('discards staged restore data without undoing a workspace change during staging', async () => {
+    mocks.data = structuredClone(TEST_APP_DATA);
+    mocks.changeDuringStage = true;
+    mocks.safetyBuilder.mockResolvedValue({
+      blob: new Blob(['verified']), filename: 'aura-backup-test.aura',
+      encrypted: true, byteLength: 8,
+    });
+    await expect(restorePreparedArchive(await preparedRestore(), {
+      confirmReplaceExisting: true,
+      safetyCopyPassphrase: 'safety passphrase',
+      onSafetyArchiveReady: async () => new File(['verified'], 'saved.aura'),
+    })).rejects.toMatchObject({ code: 'restore_source_changed' });
+    expect(mocks.data.transactions[0].title).toBe('Changed during staging');
+    expect(mocks.statusHistory).toEqual(['rollback-staged', 'attachments-staged']);
+    expect(mocks.staged).toEqual([]);
+    expect(mocks.snapshots.size).toBe(0);
+    expect(mocks.journal).toBeNull();
+    expect(localStorage.getItem(STORAGE_KEYS.restoreInProgress)).toBeNull();
+  });
+
+  it('requires a valid encryption passphrase before building a safety copy', async () => {
+    mocks.data = structuredClone(TEST_APP_DATA);
+    const previous = structuredClone(mocks.data);
+    await expect(restorePreparedArchive(await preparedRestore(), {
+      confirmReplaceExisting: true,
+      safetyCopyPassphrase: 'short',
+      onSafetyArchiveReady: async () => new File(['verified'], 'saved.aura'),
+    })).rejects.toMatchObject({ code: 'safety_copy_passphrase_required' });
+    expect(mocks.safetyBuilder).not.toHaveBeenCalled();
+    expect(mocks.data).toEqual(previous);
+    expect(mocks.journal).toBeNull();
+    expect(localStorage.getItem(STORAGE_KEYS.restoreInProgress)).toBeNull();
   });
 
   it('cleans an interrupted pre-commit restore without mutating current data', async () => {
