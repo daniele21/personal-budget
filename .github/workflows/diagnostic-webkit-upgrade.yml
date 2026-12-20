@@ -1,0 +1,81 @@
+name: Diagnostic — verify upstream WebKit fix
+on:
+  push:
+    branches:
+      - 'diagnostics/webkit-upstream-fix-20261220'
+permissions:
+  contents: read
+jobs:
+  verify:
+    name: Playwright 1.66.1 / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-26.04]
+    env:
+      CI: "true"
+      VITE_FIREBASE_API_KEY: AIzaSyA1234567890abcdefghijklmnopqrstuv
+      VITE_FIREBASE_AUTH_DOMAIN: aura-ci.invalid
+      VITE_FIREBASE_PROJECT_ID: aura-ci
+      VITE_FIREBASE_STORAGE_BUCKET: aura-ci.invalid
+      VITE_FIREBASE_MESSAGING_SENDER_ID: "100000000002"
+      VITE_FIRESTORE_DATABASE_ID: "(default)"
+      VITE_FIREBASE_APP_ID: "1:100000000002:web:0000000000000001"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: '0757d482bf366f633a6210c7d56fa3886a170ce7'
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Materialize exact updated test dependency
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '0757d482bf366f633a6210c7d56fa3886a170ce7'
+          npm install --package-lock-only --ignore-scripts --save-dev --save-exact @playwright/test@1.66.1
+          git diff -- package.json package-lock.json
+          npm ci
+          npx playwright --version
+          mkdir -p diagnostics
+          cp package.json package-lock.json diagnostics/
+      - name: Install updated browser binaries
+        run: npx playwright install --with-deps chromium webkit
+      - name: Repeat Aura safety-copy reproducer five times
+        env:
+          DEBUG: pw:browser
+          PLAYWRIGHT_HTML_OUTPUT_DIR: diagnostics/isolated-report
+        run: |
+          set -o pipefail
+          npm run test:e2e -- tests/e2e/portable-archive.e2e.ts --project=webkit --grep 'downloads a safety copy before replacing' --repeat-each=5 --retries=0 --output=diagnostics/isolated-results 2>&1 | tee diagnostics/isolated.log
+      - name: Repeat actual failing shard without retries
+        if: always() && !cancelled()
+        env:
+          DEBUG: pw:browser
+          PLAYWRIGHT_HTML_OUTPUT_DIR: diagnostics/shard-report
+        run: |
+          set -o pipefail
+          mkdir -p diagnostics
+          npm run test:e2e -- --shard=2/3 --retries=0 --output=diagnostics/shard-results 2>&1 | tee diagnostics/shard.log
+      - name: Capture browser process faults
+        if: always()
+        run: |
+          mkdir -p diagnostics
+          {
+            cat /etc/os-release
+            free -h
+            sudo journalctl -k -b --no-pager | grep -Ei 'oom|out of memory|killed process|segfault|webkit|webprocess|coredump' || true
+            if command -v coredumpctl >/dev/null; then coredumpctl list --no-pager || true; fi
+          } > diagnostics/host.txt
+          cat diagnostics/host.txt
+      - name: Preserve diagnostic evidence and generated dependency lock
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-upgrade-${{ matrix.os }}-${{ github.run_attempt }}
+          path: diagnostics/
+          if-no-files-found: warn
+          retention-days: 7
