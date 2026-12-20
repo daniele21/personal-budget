@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   CalendarRange,
@@ -13,7 +14,7 @@ import { CategoryBadge } from '../components/ui/CategoryBadge';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { useToast } from '../components/Toast';
 import { useApp } from '../context/AppContext';
-import { Button, Input, SegmentedControl } from '../components/ui';
+import { Button, Input, Select, SegmentedControl } from '../components/ui';
 import { Transaction } from '../types';
 import * as Finance from '../domain/finance';
 import { haptics } from '../utils/haptics';
@@ -24,8 +25,10 @@ import { slidePageTransition } from '../utils/motion';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { TransactionDetailSheet } from '../components/transactions/TransactionDetailSheet';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { formatCurrency } from '../utils/formatters';
+import { createHistoryMatcher, validAmountRange, visibleSelection, getCategoryReviewGroups, type HistoryRefinements } from '../domain/financialAwareness';
 
-type PeriodPreset = 'current-month' | 'last-month' | '3-months' | 'all' | 'custom';
+type PeriodPreset = 'current-month' | 'last-month' | '3-months' | 'all' | 'custom' | 'today' | '7-days' | '30-days';
 type SortOption = 'date-desc' | 'date-asc' | 'amount-desc' | 'amount-asc';
 type TransactionTypeFilter = 'all' | 'income' | 'expense';
 
@@ -94,35 +97,24 @@ function FilterSheet({
   subtitle,
   onClose,
   children,
+  footer,
 }: {
   isOpen: boolean;
   title: string;
   subtitle?: string;
   onClose: () => void;
   children: React.ReactNode;
+  footer: React.ReactNode;
 }) {
   const dialogRef = useRef<HTMLDivElement>(null);
   useFocusTrap(dialogRef, isOpen, onClose);
 
-  useEffect(() => {
-    if (!isOpen) return;
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
-
-  return (
+  // Render outside the animated page so fixed positioning is viewport-relative.
+  const sheet = (
     <AnimatePresence>
       {isOpen && (
         <div
           className="fixed inset-0 z-[170] flex items-end justify-center bg-black/45 p-3 backdrop-blur-sm sm:items-center sm:p-6"
-          role="dialog"
-          aria-modal="true"
-          aria-label={title}
         >
           <motion.button
             type="button"
@@ -135,13 +127,16 @@ function FilterSheet({
           />
           <motion.div
             ref={dialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label={title}
             initial={{ opacity: 0, y: 24, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 16, scale: 0.98 }}
-            className="relative z-10 max-h-[calc(100vh-1.5rem)] w-full max-w-lg overflow-y-auto rounded-3xl border border-outline-variant/10 bg-surface-container-lowest p-5 shadow-2xl sm:max-h-[min(80vh,48rem)]"
+            className="relative z-10 flex min-w-0 w-full max-w-lg max-h-[calc(100dvh-1.5rem)] flex-col overflow-hidden rounded-3xl border border-outline-variant/10 bg-surface-container-lowest shadow-2xl sm:max-h-[min(80dvh,48rem)]"
           >
-            <div className="mb-5 flex items-start justify-between gap-4">
-              <div>
+            <div className="flex shrink-0 items-start justify-between gap-3 px-4 pb-3 pt-4 sm:px-5">
+              <div className="min-w-0 break-words">
                 <p className="text-micro font-bold text-primary">History controls</p>
                 <h3 className="font-headline text-xl font-extrabold text-on-surface">{title}</h3>
                 {subtitle && <p className="mt-1 text-xs leading-relaxed text-on-surface-variant">{subtitle}</p>}
@@ -149,18 +144,24 @@ function FilterSheet({
               <button
                 type="button"
                 onClick={onClose}
-                className="rounded-full p-2 text-on-surface-variant hover:bg-surface-container-high"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-on-surface-variant hover:bg-surface-container-high"
                 aria-label={`Close ${title}`}
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            {children}
+            <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-3 sm:px-5">
+              {children}
+            </div>
+            <div className="shrink-0 border-t border-outline-variant/20 bg-surface-container-lowest px-4 pb-3 pt-3 sm:px-5">
+              {footer}
+            </div>
           </motion.div>
         </div>
       )}
     </AnimatePresence>
   );
+  return typeof document === 'undefined' ? sheet : createPortal(sheet, document.body);
 }
 
 export const HistoryPage = () => {
@@ -181,6 +182,13 @@ export const HistoryPage = () => {
   const searchParams = useMemo(() => new URLSearchParams(location.search), [location.search]);
 
   const [search, setSearch] = useState('');
+  const [minAmount, setMinAmount] = useState('');
+  const [maxAmount, setMaxAmount] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState('');
+  const [attachment, setAttachment] = useState<HistoryRefinements['attachment']>('all');
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [categoryBusy, setCategoryBusy] = useState(false);
+  const categoryBusyRef = useRef(false);
   const [selectedCategories, setSelectedCategories] = useState<string[]>(() => {
     const cat = searchParams.get('category');
     return cat ? [cat] : [];
@@ -220,11 +228,11 @@ export const HistoryPage = () => {
 
   useEffect(() => {
     const params = new URLSearchParams(location.search);
-    
+    // A report/import link defines a fresh view; stale local refinements must not hide it.
+    setSearch(''); setMinAmount(''); setMaxAmount(''); setPaymentMethod(''); setAttachment('all');
+    setReviewOpen(false); setSelectedIds(new Set()); setSelectionMode(false);
     const category = params.get('category');
-    if (category) {
-      setSelectedCategories([category]);
-    }
+    setSelectedCategories(category ? [category] : []);
     
     const startStr = params.get('startDate');
     const endStr = params.get('endDate');
@@ -271,13 +279,9 @@ export const HistoryPage = () => {
     const lensTransactions = Finance.filterByAnalyticsLens(transactions, lens);
     const periodTransactions = Finance.filterByDateRange(lensTransactions, rangeStart, rangeEnd);
 
+    const matchesRefinements = createHistoryMatcher({ query: search, min: minAmount, max: maxAmount, paymentMethod, attachment });
     const searchFilteredTransactions = periodTransactions.filter(t => {
-      const normalizedSearch = search.toLowerCase();
-      const matchesSearch = (
-        t.title?.toLowerCase().includes(normalizedSearch) ||
-        t.description?.toLowerCase().includes(normalizedSearch) ||
-        t.category.toLowerCase().includes(normalizedSearch)
-      );
+      const matchesSearch = matchesRefinements(t);
       const matchesFilter = selectedCategories.length === 0 || selectedCategories.includes(t.category);
       const matchesType = transactionTypeFilter === 'all' || t.type === transactionTypeFilter;
 
@@ -285,7 +289,20 @@ export const HistoryPage = () => {
     });
 
     return Finance.sortTransactions(searchFilteredTransactions, sortKey, sortDirection);
-  }, [transactions, lens, rangeStart, rangeEnd, search, selectedCategories, transactionTypeFilter, sortKey, sortDirection]);
+  }, [transactions, lens, rangeStart, rangeEnd, search, selectedCategories, transactionTypeFilter, sortKey, sortDirection, minAmount, maxAmount, paymentMethod, attachment]);
+
+  const visibleIds = useMemo(() => new Set(visibleSelection(selectedIds, filteredTransactions)), [selectedIds, filteredTransactions]);
+  useEffect(() => {
+    setSelectedIds(current => {
+      const next = new Set(visibleSelection(current, filteredTransactions));
+      return next.size === current.size ? current : next;
+    });
+  }, [filteredTransactions]);
+  const reviewGroups = useMemo(() => getCategoryReviewGroups(filteredTransactions, transactions, activeCategories), [filteredTransactions, transactions, activeCategories]);
+  const uncategorizedCount = transactions.filter(tx => tx.category === 'Uncategorized' && !tx.sourceRecurringId).length;
+  const paymentMethods = useMemo(() => [...new Set(transactions.map(tx => tx.paymentMethod).filter(Boolean))].sort(), [transactions]);
+  const filteredTotals = useMemo(() => Finance.calculateTotals(filteredTransactions), [filteredTransactions]);
+  const amountRangeValid = validAmountRange(minAmount, maxAmount);
 
   const categories = useMemo(
     () => {
@@ -313,9 +330,12 @@ export const HistoryPage = () => {
     });
   };
 
-  const changeSelectedCategory = async () => {
+  const applyCategoryChange = async (ids: string[], category: string, expectedCategory?: string) => {
+    if (categoryBusyRef.current || ids.length === 0 || !selectableCategories.includes(category)) return;
+    categoryBusyRef.current = true;
+    setCategoryBusy(true);
     try {
-      const token = await changeCategoriesVerified([...selectedIds], batchCategory);
+      const token = await changeCategoriesVerified(ids, category, expectedCategory);
       const changedCount = token.previousCategories.length;
       setSelectedIds(new Set());
       setSelectionMode(false);
@@ -332,12 +352,19 @@ export const HistoryPage = () => {
       });
     } catch (error) {
       toast(error instanceof Error ? error.message : 'Categories could not be changed.', 'error');
+    } finally {
+      categoryBusyRef.current = false;
+      setCategoryBusy(false);
     }
   };
+  const changeSelectedCategory = () => applyCategoryChange([...visibleIds], batchCategory);
 
   const allTimeRange = useMemo(() => getAllTimeRange(transactions), [transactions]);
 
   const periodLabel = useMemo(() => {
+    if (periodPreset === 'today') return 'Today';
+    if (periodPreset === '7-days') return 'Last 7 days';
+    if (periodPreset === '30-days') return 'Last 30 days';
     if (periodPreset === 'current-month') return 'This month';
     if (periodPreset === 'last-month') return 'Last month';
     if (periodPreset === '3-months') return 'Last 3 months';
@@ -374,7 +401,7 @@ export const HistoryPage = () => {
   }, [sortOption]);
 
   const hasNonDefaultFilters = (
-    search.trim().length > 0 ||
+    search.trim().length > 0 || minAmount !== '' || maxAmount !== '' || paymentMethod !== '' || attachment !== 'all' ||
     transactionTypeFilter !== 'all' ||
     selectedCategories.length > 0 ||
     sortKey !== 'date' ||
@@ -392,7 +419,11 @@ export const HistoryPage = () => {
   };
 
   const applyPeriodPreset = (preset: PeriodPreset) => {
-    const nextRange = (
+    const now = new Date();
+    const relativeDays = preset === 'today' ? 0 : preset === '7-days' ? 6 : preset === '30-days' ? 29 : null;
+    const nextRange = relativeDays !== null ? {
+      start: new Date(now.getFullYear(), now.getMonth(), now.getDate() - relativeDays), end: now,
+    } : (
       preset === 'current-month' ? currentMonthRange :
       preset === 'last-month' ? lastMonthRange :
       preset === '3-months' ? lastThreeMonthsRange :
@@ -427,7 +458,9 @@ export const HistoryPage = () => {
   };
 
   const resetFilters = () => {
+    setSelectedIds(new Set());
     setSearch('');
+    setMinAmount(''); setMaxAmount(''); setPaymentMethod(''); setAttachment('all'); setReviewOpen(false);
     setTransactionTypeFilter('all');
     setSelectedCategories([]);
     setSortKey('date');
@@ -475,6 +508,9 @@ export const HistoryPage = () => {
       });
     }
 
+    if (minAmount || maxAmount) chips.push({ key: 'amount', label: `Amount: ${minAmount || '0'} – ${maxAmount || 'any'}`, onRemove: () => { setMinAmount(''); setMaxAmount(''); } });
+    if (paymentMethod) chips.push({ key: 'method', label: paymentMethod, onRemove: () => setPaymentMethod('') });
+    if (attachment !== 'all') chips.push({ key: 'attachment', label: attachment === 'with' ? 'With receipt reference' : 'Without receipt reference', onRemove: () => setAttachment('all') });
     if (selectedCategories.length > 0) {
       chips.push({
         key: 'categories',
@@ -516,7 +552,7 @@ export const HistoryPage = () => {
     }
 
     return chips;
-  }, [applyPeriodPreset, applySortOption, categoriesLabel, periodLabel, search, selectedCategories.length, sortLabel, sortOption, transactionTypeFilter, lens, setLens]);
+  }, [applyPeriodPreset, applySortOption, categoriesLabel, periodLabel, search, selectedCategories.length, sortLabel, sortOption, transactionTypeFilter, lens, setLens, minAmount, maxAmount, paymentMethod, attachment]);
 
   const resultsLabel = `${filteredTransactions.length} ${filteredTransactions.length === 1 ? 'entry' : 'entries'}`;
   const hasBaseTransactions = transactions.length > 0;
@@ -527,9 +563,11 @@ export const HistoryPage = () => {
       className="space-y-4 pb-24"
     >
       <section data-tour-id="history-controls" className="flex flex-col gap-2">
-        <div className="order-2 flex items-center justify-between gap-2">
+        <div className="order-2 flex min-w-0 flex-wrap items-center justify-between gap-2">
           <SegmentedControl
             ariaLabel="Transaction type filter"
+            className="min-w-0 max-w-full basis-full sm:basis-auto sm:flex-1"
+            optionClassName="min-w-0 px-3"
             value={transactionTypeFilter}
             onChange={setTransactionTypeFilter}
             options={[
@@ -538,7 +576,7 @@ export const HistoryPage = () => {
               { value: 'expense', label: 'Expenses' },
             ]}
           />
-          <div className="flex items-center gap-1.5">
+          <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">
             <Button
               size="sm"
               variant="ghost"
@@ -553,7 +591,7 @@ export const HistoryPage = () => {
               <button
                 type="button"
                 onClick={resetFilters}
-                className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-outline-variant/10 bg-surface-container-lowest px-3 py-1.5 text-xs font-bold text-on-surface-variant shadow-sm transition-all hover:bg-error/10 hover:text-error"
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-outline-variant/10 bg-surface-container-lowest px-3 py-1.5 text-xs font-bold text-on-surface-variant shadow-sm transition-all hover:bg-error/10 hover:text-error"
               >
                 <X className="h-3.5 w-3.5" />
                 <span>Reset</span>
@@ -562,8 +600,8 @@ export const HistoryPage = () => {
           </div>
         </div>
 
-        <div className="order-1 flex items-center gap-2">
-          <div className="relative flex-grow group">
+        <div className="order-1 flex min-w-0 items-center gap-2">
+          <div className="relative min-w-0 flex-1 group">
             <div className="absolute inset-y-0 left-3 flex items-center pointer-events-none">
               <Search className="w-4 h-4 text-on-surface-variant/50" />
             </div>
@@ -579,8 +617,8 @@ export const HistoryPage = () => {
             type="button"
             onClick={() => setIsFiltersSheetOpen(true)}
             className={cn(
-              'inline-flex h-11 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold shadow-sm transition-all',
-              selectedCategories.length > 0 || periodPreset !== 'current-month'
+              'inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold shadow-sm transition-all',
+              selectedCategories.length > 0 || periodPreset !== 'current-month' || minAmount !== '' || maxAmount !== '' || paymentMethod !== '' || attachment !== 'all'
                 ? 'border-primary bg-primary text-on-primary'
                 : 'border-outline-variant/10 bg-surface-container-lowest text-on-surface',
             )}
@@ -598,10 +636,10 @@ export const HistoryPage = () => {
                   key={chip.key}
                   type="button"
                   onClick={chip.onRemove}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-primary/10 bg-primary/5 px-3 py-1.5 text-[11px] font-bold text-primary transition-colors hover:bg-primary/10"
+                  className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full border border-primary/10 bg-primary/5 px-3 py-1.5 text-[11px] font-bold text-primary transition-colors hover:bg-primary/10"
                 >
-                  <span>{chip.label}</span>
-                  <X className="h-3 w-3" />
+                  <span className="min-w-0 break-all text-left">{chip.label}</span>
+                  <X className="h-3 w-3 shrink-0" />
                 </button>
               ))}
             </div>
@@ -612,12 +650,41 @@ export const HistoryPage = () => {
               <p className="text-xs font-medium text-on-surface-variant">Sorted by {sortLabel.toLowerCase()}</p>
             </div>
           )}
+          {hasNonDefaultFilters && <p className="text-xs text-on-surface-variant" aria-live="polite">
+            {amountRangeValid ? `Filtered · income ${formatCurrency(filteredTotals.income)} · spent ${formatCurrency(filteredTotals.expenses)} · net ${formatCurrency(filteredTotals.net)}` : 'Enter a valid minimum and maximum amount.'}
+          </p>}
         </div>
       </section>
 
+      {uncategorizedCount > 0 && (
+        <section aria-label="Category review" className="aura-card space-y-3 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0"><h2 className="text-sm font-bold text-on-surface">Review transactions</h2><p className="text-xs text-on-surface-variant">{uncategorizedCount} uncategorized manual or imported entries</p></div>
+            <Button size="sm" variant="secondary" disabled={categoryBusy} onClick={() => {
+              resetFilters(); setSelectedCategories(['Uncategorized']); applyPeriodPreset('all'); setReviewOpen(true); setSelectedIds(new Set()); setSelectionMode(false);
+            }}>Review all</Button>
+          </div>
+          {reviewOpen && (
+            <>
+              <p className="text-xs text-on-surface-variant">Suggestions use matching local titles and consistent categories. Only visible, uncategorized non-recurring entries are included.</p>
+              {reviewGroups.slice(0, 3).map(group => (
+                <div key={JSON.stringify([group.title,group.category,group.ids])} className="flex flex-wrap items-center justify-between gap-2 border-t border-outline-variant/20 pt-3">
+                  <div className="min-w-0 flex-1"><p className="break-words text-sm font-bold">{group.title} · {group.ids.length} {group.ids.length === 1 ? 'entry' : 'entries'}</p><p className="break-words text-xs text-on-surface-variant">Suggested: {group.category} · {group.matchingTransactions} matching entries</p></div>
+                  <Button size="sm" variant="secondary" disabled={categoryBusy} aria-label={`Confirm ${group.category} for ${group.title}`} onClick={() => void applyCategoryChange(group.ids, group.category, 'Uncategorized')}>Confirm {group.category}</Button>
+                </div>
+              ))}
+              {reviewGroups.length === 0 && <p className="text-xs text-on-surface-variant">No consistent suggestions for these entries. Select transactions to choose a category manually.</p>}
+              {reviewGroups.length > 3 && <p className="text-xs text-on-surface-variant">{reviewGroups.length - 3} more suggestion groups after these.</p>}
+              <Button size="sm" variant="ghost" onClick={() => setReviewOpen(false)}>Hide suggestions</Button>
+            </>
+          )}
+        </section>
+      )}
+
       <BatchToolbar
         selectionMode={selectionMode}
-        selectedCount={selectedIds.size}
+        selectedCount={visibleIds.size}
+        busy={categoryBusy}
         visibleCount={filteredTransactions.length}
         categories={selectableCategories}
         batchCategory={batchCategory}
@@ -640,7 +707,7 @@ export const HistoryPage = () => {
           onDelete={setDeleteId}
           sortKey={sortKey}
           selectionMode={selectionMode}
-          selectedIds={selectedIds}
+          selectedIds={visibleIds}
           onToggleSelection={toggleSelection}
         />
       </div>
@@ -688,8 +755,18 @@ export const HistoryPage = () => {
       <FilterSheet
         isOpen={isFiltersSheetOpen}
         title="Filters"
-        subtitle="Refine the history list by category and period without taking over the main screen."
+        subtitle="Refine the history by category, period, amount or payment method."
         onClose={() => setIsFiltersSheetOpen(false)}
+        footer={<div className="flex flex-wrap items-center justify-between gap-2">
+            <button type="button" onClick={resetFilters}
+              className="min-h-11 rounded-full px-4 py-2 text-xs font-bold text-on-surface-variant transition-colors hover:bg-surface-container-high">
+              Reset filters
+            </button>
+            <button type="button" onClick={() => setIsFiltersSheetOpen(false)}
+              className="min-h-11 rounded-full bg-primary px-5 py-2 text-xs font-bold text-on-primary transition-colors hover:bg-primary/90">
+              Done
+            </button>
+          </div>}
       >
         <div className="space-y-4">
           <div>
@@ -757,6 +834,9 @@ export const HistoryPage = () => {
             </div>
             <div className="mb-4 flex flex-wrap gap-2">
               {[
+                { key: 'today', label: 'Today' },
+                { key: '7-days', label: 'Last 7 days' },
+                { key: '30-days', label: 'Last 30 days' },
                 { key: 'current-month', label: 'This month' },
                 { key: 'last-month', label: 'Last month' },
                 { key: '3-months', label: 'Last 3 months' },
@@ -780,6 +860,7 @@ export const HistoryPage = () => {
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Input
                 label="From"
+                className="min-w-0 max-w-full"
                 type="date"
                 value={startDate}
                 onChange={(e) => {
@@ -789,6 +870,7 @@ export const HistoryPage = () => {
               />
               <Input
                 label="To"
+                className="min-w-0 max-w-full"
                 type="date"
                 value={endDate}
                 onChange={(e) => {
@@ -797,6 +879,17 @@ export const HistoryPage = () => {
                 }}
               />
             </div>
+          </div>
+          <div className="space-y-3 rounded-2xl bg-surface-container-low p-4">
+            <p className="text-micro font-bold text-on-surface-variant">Amount and payment</p>
+            <div className="grid grid-cols-2 gap-3">
+              <Input label="Minimum amount (€)" type="number" inputMode="decimal" min="0" step="0.01" value={minAmount} onChange={e => setMinAmount(e.target.value)} aria-invalid={!amountRangeValid}/>
+              <Input label="Maximum amount (€)" type="number" inputMode="decimal" min="0" step="0.01" value={maxAmount} onChange={e => setMaxAmount(e.target.value)} aria-invalid={!amountRangeValid}/>
+            </div>
+            {!amountRangeValid && <p role="alert" className="text-xs text-tertiary">Use non-negative amounts with minimum no greater than maximum.</p>}
+            <Select label="Payment method" value={paymentMethod} onChange={e => setPaymentMethod(e.target.value)} options={[{value:'',label:'All methods'},...paymentMethods.map(value => ({value,label:value}))]}/>
+            <Select label="Receipt reference" value={attachment} onChange={e => setAttachment(e.target.value as HistoryRefinements['attachment'])} options={[{value:'all',label:'All entries'},{value:'with',label:'With receipt reference'},{value:'without',label:'Without receipt reference'}]}/>
+            <p className="text-xs text-on-surface-variant">A receipt reference does not guarantee that the stored file is readable.</p>
           </div>
           <div className="rounded-2xl bg-surface-container-low p-4">
             <div className="mb-3">
@@ -826,22 +919,6 @@ export const HistoryPage = () => {
                 </button>
               ))}
             </div>
-          </div>
-          <div className="flex items-center justify-between gap-3">
-            <button
-              type="button"
-              onClick={resetFilters}
-              className="rounded-full px-4 py-2 text-xs font-bold text-on-surface-variant transition-all hover:bg-surface-container-high"
-            >
-              Reset filters
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsFiltersSheetOpen(false)}
-              className="rounded-full bg-primary px-4 py-2 text-xs font-bold text-on-primary transition-all hover:bg-primary/90"
-            >
-              Done
-            </button>
           </div>
         </div>
       </FilterSheet>

@@ -296,6 +296,12 @@ export const Dashboard = () => {
         </Card>
       )}
 
+      {isHydrated && isCurrentMonth && (
+        <Link to="/reports" className="flex min-h-12 items-center justify-between gap-3 rounded-2xl border border-outline-variant/20 px-4 py-2 text-sm font-semibold text-primary">
+          <span>This week's spending</span><span className="text-xs">View report</span>
+        </Link>
+      )}
+
       {/* ── 3. Monthly summary ─────────────────────────────────────────── */}
       <Card data-tour-id="home-monthly-summary" className="grid grid-cols-2 p-0">
         <Link to="/transactions?type=income" className="aura-metric-positive min-w-0 px-4 py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/30">

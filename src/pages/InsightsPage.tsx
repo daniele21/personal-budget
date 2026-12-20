@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { WeeklyAwarenessCard } from '../components/reports/WeeklyAwarenessCard';
 import { motion } from 'motion/react';
 import {
   BarChart,
@@ -235,6 +236,7 @@ export const InsightsPage = ({ analyticsLens, onAnalyticsLensChange, showLensCon
     return (
       <motion.div {...pageTransition} className="space-y-4 pb-24">
         {periodControl}
+        <WeeklyAwarenessCard transactions={transactions} lens={lens}/>
         <div
           data-tour-id="reports-empty"
           className="flex flex-col items-center justify-center rounded-2xl border border-outline-variant/20 bg-surface-container-lowest px-4 py-14 text-center"
@@ -251,6 +253,7 @@ export const InsightsPage = ({ analyticsLens, onAnalyticsLensChange, showLensCon
 
       {/* ── Period, lens, and selected range controls ── */}
       {periodControl}
+      <WeeklyAwarenessCard transactions={transactions} lens={lens}/>
 
       {extraImpact.count > 0 && (
         <div className="aura-section-surface px-4 py-2 text-xs font-semibold text-on-surface-variant">

@@ -74,7 +74,7 @@ interface AppState {
   commitPreparedTransactionImport: (prepared: PreparedTransactionImport) => Promise<CommitTransactionImportResult>;
   commitExistingTransactionImport: (transactions: Transaction[]) => Promise<CommitTransactionImportResult>;
   undoTransactionImport: (token: ImportUndoToken) => Promise<UndoImportResult>;
-  changeCategoriesVerified: (ids: string[], category: string) => Promise<CategoryUndoToken>;
+  changeCategoriesVerified: (ids: string[], category: string, expectedCategory?: string) => Promise<CategoryUndoToken>;
   undoCategoriesVerified: (token: CategoryUndoToken) => Promise<void>;
   addTransactions: (txs: Transaction[]) => void;
   updateTransaction: (id: string, tx: Transaction) => void;

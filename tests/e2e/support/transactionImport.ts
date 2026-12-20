@@ -1,22 +1,23 @@
 import type { Page } from '@playwright/test';
-import type { Transaction } from '../../../src/types';
+import type { Budget, RecurringExpense, Transaction } from '../../../src/types';
 
 export async function seedImportWorkspace(
   page: Page,
   transactions: Transaction[] = [],
   darkMode = false,
+  planning: { budgets?: Budget[]; recurring?: RecurringExpense[]; monthlyBudget?: number } = {},
 ) {
-  await page.addInitScript(({ seededTransactions, seededDarkMode }) => {
+  await page.addInitScript(({ seededTransactions, seededDarkMode, seededPlanning }) => {
     if (window.sessionStorage.getItem('aura_import_e2e_seeded') === 'true') return;
     const values: Record<string, unknown> = {
       aura_transactions: seededTransactions,
-      aura_budgets: [],
-      aura_recurring: [],
+      aura_budgets: seededPlanning.budgets ?? [],
+      aura_recurring: seededPlanning.recurring ?? [],
       aura_accounts: [],
       aura_categories_list: ['Food', 'Travel', 'Groceries', 'Uncategorized'],
       aura_archived_categories_list: [],
       aura_savings_goals: [],
-      aura_monthly_budget: 0,
+      aura_monthly_budget: seededPlanning.monthlyBudget ?? 0,
       aura_dark_mode: seededDarkMode,
     };
     for (const [key, value] of Object.entries(values)) {
@@ -27,7 +28,7 @@ export async function seedImportWorkspace(
     window.localStorage.setItem('aura_initial_data_choice', 'blank');
     window.localStorage.setItem('aura_guided_tour_complete', 'true');
     window.sessionStorage.setItem('aura_import_e2e_seeded', 'true');
-  }, { seededTransactions: transactions, seededDarkMode: darkMode });
+  }, { seededTransactions: transactions, seededDarkMode: darkMode, seededPlanning: planning });
 }
 
 export function syntheticTransaction(

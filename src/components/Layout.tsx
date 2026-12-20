@@ -19,9 +19,9 @@ interface LayoutProps {
 }
 
 export const Layout = ({ children, title }: LayoutProps) => {
-  const { transactions, recurring, budgetStatuses } = useApp();
+  const { transactions, recurring, budgets } = useApp();
   const { toast } = useToast();
-  useNotificationScheduler({ transactions, recurring, budgetStatuses });
+  useNotificationScheduler({ transactions, recurring, budgets });
   useSwipeNavigation();
 
   const tour = useGuidedTour();

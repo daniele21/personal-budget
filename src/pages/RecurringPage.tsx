@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { Plus, X, ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
 import { cn } from '../lib/utils';
@@ -25,10 +25,14 @@ import { PlanningTabs } from '../components/planning/PlanningTabs';
 import { RecurringFormFields } from '../components/planning/RecurringFormFields';
 import { saveRecurringItem } from '../domain/recurringForm';
 import { useRecurringForm } from '../hooks/useRecurringForm';
+import { recurringCostOverview } from '../domain/financialAwareness';
+import { formatCurrency } from '../utils/formatters';
 
 export const RecurringPage = () => {
   const { toast } = useToast();
-  const { recurring, setRecurring, categories, addCategory } = useApp();
+  const { recurring, setRecurring, categories, addCategory, transactions, monthlyBudget } = useApp();
+  const costDay = new Date().toDateString();
+  const costs = useMemo(() => recurringCostOverview(recurring, transactions, new Date()), [recurring, transactions, costDay]);
   const [selectedDay, setSelectedDay] = useState(new Date().getDate());
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [viewDate, setViewDate] = useState(new Date());
@@ -92,6 +96,25 @@ export const RecurringPage = () => {
       className="space-y-4 pb-24"
     >
       <PlanningTabs activeView="recurring" />
+
+      {costs.rows.length > 0 && <Card as="section" aria-label="Recurring costs" className="space-y-3">
+        <h2 className="text-sm font-bold text-on-surface">Recurring costs</h2>
+        <div className="grid grid-cols-2 gap-3">
+          <div><p className="text-xs text-on-surface-variant">This month planned</p><p className="break-words text-xl font-bold tabular-nums">{formatCurrency(costs.scheduledMonth)}</p></div>
+          <div><p className="text-xs text-on-surface-variant">Unrecorded, today to month end</p><p className="break-words text-xl font-bold tabular-nums">{formatCurrency(costs.pendingMonth)}</p></div>
+          <div><p className="text-xs text-on-surface-variant">12 months planned</p><p className="break-words text-lg font-bold tabular-nums">{formatCurrency(costs.scheduledYear)}</p></div>
+          <div><p className="text-xs text-on-surface-variant">Monthly average</p><p className="break-words text-lg font-bold tabular-nums">{formatCurrency(costs.monthlyAverage)}</p></div>
+        </div>
+        <p className="text-xs text-on-surface-variant">Current calendar month and next 11 months. Future unrecorded expenses are not payment confirmations. Recorded recurring entries count once.</p>
+        {monthlyBudget > 0 && <p className="text-xs text-on-surface-variant">This month's planned recurring expenses: {Math.round(costs.scheduledMonth / monthlyBudget * 100)}% of monthly spending limit.</p>}
+        <details className="border-t border-outline-variant/20 pt-2">
+          <summary className="min-h-11 cursor-pointer py-3 text-sm font-bold text-primary">Cost by plan</summary>
+          {costs.rows.map(row => <div key={row.id} className="flex items-center justify-between gap-3 border-t border-outline-variant/20 py-2 text-xs">
+            <div className="min-w-0"><p className="break-words font-bold">{row.title}</p><p className="text-on-surface-variant">{row.nextDate ? `Next unrecorded: ${row.nextDate}` : 'No unrecorded date in window'}</p></div>
+            <p className="shrink-0 font-semibold tabular-nums">{formatCurrency(row.scheduledYear)}</p>
+          </div>)}
+        </details>
+      </Card>}
 
       <Card as="section">
         <div className="flex justify-between items-center mb-6">
@@ -236,7 +259,7 @@ export const RecurringPage = () => {
         <div className="flex items-center justify-between px-1">
           <h3 className="font-headline font-extrabold text-lg">Recurring Plans</h3>
           <div className="flex items-center gap-2">
-            <span className="text-xs font-bold text-on-surface-variant">{recurring.length} Active</span>
+            <span className="text-xs font-bold text-on-surface-variant">{recurring.length} plans</span>
           </div>
         </div>
         <div className="space-y-3">

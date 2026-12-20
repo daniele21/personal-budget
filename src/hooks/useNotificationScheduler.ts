@@ -1,15 +1,16 @@
 import { useEffect } from 'react';
 import { STORAGE_KEYS } from '../data/storageKeys';
-import { BudgetStatus } from '../domain/finance';
+import { analyzeBudgets, filterByMonth } from '../domain/finance';
+import { budgetAlertAlreadyRecorded } from '../domain/financialAwareness';
 import { getRecurringReminderCandidates } from '../domain/recurring';
-import { RecurringExpense, Transaction } from '../types';
+import { Budget, RecurringExpense, Transaction } from '../types';
 import { useLocalStorage } from './useLocalStorage';
 import { useNotifications } from './useNotifications';
 
 interface SchedulerInput {
   transactions: Transaction[];
   recurring: RecurringExpense[];
-  budgetStatuses: BudgetStatus[];
+  budgets: Budget[];
 }
 
 function dateKey(date: Date): string {
@@ -37,7 +38,7 @@ function hasRecordedRecurringOccurrence(
   ));
 }
 
-export function useNotificationScheduler({ transactions, recurring, budgetStatuses }: SchedulerInput) {
+export function useNotificationScheduler({ transactions, recurring, budgets }: SchedulerInput) {
   const notifications = useNotifications();
   const [lastCheck, setLastCheck] = useLocalStorage<string | null>(STORAGE_KEYS.lastNotificationCheck, null);
 
@@ -57,15 +58,18 @@ export function useNotificationScheduler({ transactions, recurring, budgetStatus
     };
 
     if (notifications.preferences.budgetAlerts) {
-      budgetStatuses
-        .filter((budget) => budget.status === 'warning' || budget.status === 'exceeded')
+      const monthKey = todayKey.slice(0, 7);
+      analyzeBudgets(budgets, filterByMonth(transactions, today))
+        .filter((budget) => budget.limit > 0 && (budget.status === 'warning' || budget.status === 'exceeded'))
         .forEach((budget) => {
+          // Honor previous daily dedupe keys in the same month as well.
+          if (budgetAlertAlreadyRecorded(notifications.records.map(record => record.dedupeKey), monthKey, budget.category, budget.status)) return;
           emit({
-            title: budget.status === 'exceeded' ? `${budget.category} budget exceeded` : `${budget.category} budget warning`,
+            title: budget.status === 'exceeded' ? `${budget.category} budget limit reached` : `${budget.category} budget warning`,
             body: `${Math.round(budget.percent)}% of the monthly budget has been used.`,
             type: 'budget',
             route: '/budgets',
-            dedupeKey: `budget:${todayKey}:${budget.category}:${budget.status}`,
+            dedupeKey: `budget:${monthKey}:${budget.category}:${budget.status}`,
           });
         });
     }
@@ -105,5 +109,5 @@ export function useNotificationScheduler({ transactions, recurring, budgetStatus
     }
 
     setLastCheck(todayKey);
-  }, [budgetStatuses, lastCheck, notifications, recurring, setLastCheck, transactions]);
+  }, [budgets, lastCheck, notifications, recurring, setLastCheck, transactions]);
 }

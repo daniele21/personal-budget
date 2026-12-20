@@ -188,6 +188,19 @@ describe('verified transaction bulk service', () => {
     expect(undone.data.transactions[1].amount).toBe(88);
   });
 
+  it('rejects stale category review selections and stale undo without writing', () => {
+    const repository = new MemoryRepository(dataWith([transaction('selected', { category: 'Food' })]));
+    expect(() => changeTransactionCategories(['selected'], 'Travel', repository, 'Uncategorized')).toThrowError(expect.objectContaining({ code: 'ledger_changed' }));
+    expect(repository.savedKeys).toEqual([]);
+    const changed = changeTransactionCategories(['selected'], 'Travel', repository, 'Food');
+    repository.data.transactions[0] = { ...repository.data.transactions[0], category: 'Food' };
+    repository.serialized = JSON.stringify(repository.data.transactions);
+    const writes = repository.savedKeys.length;
+    expect(() => undoTransactionCategoryChange(changed.undoToken, repository)).toThrowError(expect.objectContaining({ code: 'ledger_changed' }));
+    expect(repository.savedKeys).toHaveLength(writes);
+    expect(repository.data.transactions[0].category).toBe('Food');
+  });
+
   it('rejects archived or unknown categories without writing', () => {
     const repository = new MemoryRepository({
       ...dataWith([transaction('selected')]),
