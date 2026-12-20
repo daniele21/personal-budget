@@ -1,0 +1,54 @@
+name: Diagnostic — CSV race factors (non-release)
+on:
+  push:
+    branches:
+      - 'diagnostics/csv-export-race-probe-20261220'
+permissions:
+  contents: read
+jobs:
+  csv-probe:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    env:
+      CI: "true"
+      VITE_FIREBASE_API_KEY: AIzaSyA1234567890abcdefghijklmnopqrstuv
+      VITE_FIREBASE_AUTH_DOMAIN: aura-ci.invalid
+      VITE_FIREBASE_PROJECT_ID: aura-ci
+      VITE_FIREBASE_STORAGE_BUCKET: aura-ci.invalid
+      VITE_FIREBASE_MESSAGING_SENDER_ID: "100000000002"
+      VITE_FIREBASE_APP_ID: "1:100000000002:web:0000000000000001"
+      VITE_FIRESTORE_DATABASE_ID: "(default)"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Confirm product source is unchanged
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor '0757d482bf366f633a6210c7d56fa3886a170ce7' HEAD
+          git diff --name-only '0757d482bf366f633a6210c7d56fa3886a170ce7' HEAD
+          test "$(git diff --name-only '0757d482bf366f633a6210c7d56fa3886a170ce7' HEAD | wc -l)" -eq 2
+          git diff --exit-code '0757d482bf366f633a6210c7d56fa3886a170ce7' HEAD -- src android package-lock.json playwright.config.ts
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Run 2x2 fixture and URL lifetime experiment
+        env:
+          DEBUG: pw:browser
+          PLAYWRIGHT_HTML_OUTPUT_DIR: diagnostics/report
+        run: |
+          set -o pipefail
+          mkdir -p diagnostics
+          npm run test:e2e -- tests/e2e/diagnostic-csv-probe.e2e.ts --project=chromium --repeat-each=5 --retries=0 --output=diagnostics/test-results 2>&1 | tee diagnostics/probe.log
+      - name: Preserve synthetic probe evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: csv-race-probe-${{ github.run_attempt }}
+          path: diagnostics/
+          if-no-files-found: warn
+          retention-days: 7
