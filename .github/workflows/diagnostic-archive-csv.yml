@@ -1,0 +1,128 @@
+name: Diagnostic — archive and CSV A/B (non-release)
+on:
+  push:
+    branches:
+      - 'diagnostics/e2e-archive-csv-ab-20261220'
+permissions:
+  contents: read
+jobs:
+  compare:
+    name: ${{ matrix.label }} / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: baseline
+            source: '52039d0c5b86e4e73843c5cf0d71c2f7e64a99b9'
+            os: ubuntu-26.04
+          - label: candidate
+            source: '0757d482bf366f633a6210c7d56fa3886a170ce7'
+            os: ubuntu-26.04
+          - label: baseline
+            source: '52039d0c5b86e4e73843c5cf0d71c2f7e64a99b9'
+            os: ubuntu-24.04
+          - label: candidate
+            source: '0757d482bf366f633a6210c7d56fa3886a170ce7'
+            os: ubuntu-24.04
+    env:
+      CI: "true"
+      VITE_FIREBASE_API_KEY: ci-web-api-key
+      VITE_FIREBASE_AUTH_DOMAIN: aura-ci.invalid
+      VITE_FIREBASE_PROJECT_ID: aura-ci
+      VITE_FIREBASE_STORAGE_BUCKET: aura-ci.invalid
+      VITE_FIREBASE_MESSAGING_SENDER_ID: "100000000002"
+      VITE_FIRESTORE_DATABASE_ID: "(default)"
+      VITE_FIREBASE_APP_ID: "1:100000000002:web:0000000000000001"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.source }}
+          persist-credentials: false
+      - name: Record exact source and environment
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ matrix.source }}"
+          git rev-parse HEAD
+          git rev-parse HEAD^{tree}
+          cat /etc/os-release
+          uname -a
+          free -h
+          df -h .
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: Install same pinned Playwright browsers
+        run: |
+          npx playwright --version
+          npx playwright install --with-deps chromium webkit
+      - name: Add diagnostic observers to synthetic tests only
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          observer = """
+          import { test as diagnosticTest } from '@playwright/test';
+          diagnosticTest.beforeEach(({ page, browser }, info) => {
+            const emit = (event: string) => console.log('[AURA_DIAGNOSTIC]', info.project.name, info.title, event);
+            emit('start');
+            page.on('crash', () => emit('page-crash'));
+            page.on('close', () => emit('page-close'));
+            page.on('pageerror', (error) => emit('page-error:' + error.name));
+            browser.once('disconnected', () => emit('browser-disconnected'));
+            page.on('download', () => emit('download-event'));
+          });
+          diagnosticTest.afterEach(({}, info) => console.log('[AURA_DIAGNOSTIC]', info.project.name, info.title, 'end', info.status));
+          """
+          for name in ['portable-archive.e2e.ts', 'transaction-import.e2e.ts']:
+              p = Path('tests/e2e') / name
+              p.write_text(observer + '\n' + p.read_text())
+          PY
+          git diff --stat
+          mkdir -p diagnostics
+      - name: Reproduce full shard without hidden retries
+        env:
+          DEBUG: pw:browser
+          PLAYWRIGHT_HTML_OUTPUT_DIR: diagnostics/shard-report
+        run: |
+          set -o pipefail
+          npm run test:e2e -- --shard=2/3 --retries=0 --output=diagnostics/shard-results 2>&1 | tee diagnostics/shard.log
+      - name: Isolate WebKit safety-copy journey three times
+        if: always() && !cancelled()
+        env:
+          DEBUG: pw:browser
+          PLAYWRIGHT_HTML_OUTPUT_DIR: diagnostics/isolated-webkit-report
+        run: |
+          set -o pipefail
+          mkdir -p diagnostics
+          npm run test:e2e -- tests/e2e/portable-archive.e2e.ts --project=webkit --grep 'downloads a safety copy before replacing' --repeat-each=3 --retries=0 --output=diagnostics/isolated-webkit-results 2>&1 | tee diagnostics/isolated-webkit.log
+      - name: Isolate CSV export three times
+        if: always() && !cancelled()
+        env:
+          DEBUG: pw:browser
+          PLAYWRIGHT_HTML_OUTPUT_DIR: diagnostics/isolated-csv-report
+        run: |
+          set -o pipefail
+          mkdir -p diagnostics
+          npm run test:e2e -- tests/e2e/transaction-import.e2e.ts --project=chromium --grep 'exports existing transaction CSV' --repeat-each=3 --retries=0 --output=diagnostics/isolated-csv-results 2>&1 | tee diagnostics/isolated-csv.log
+      - name: Capture kernel and resource evidence
+        if: always()
+        run: |
+          mkdir -p diagnostics
+          {
+            free -h
+            df -h .
+            sudo journalctl -k -b --no-pager | grep -Ei 'oom|out of memory|killed process|segfault|webkit|webprocess|coredump' || true
+            if command -v coredumpctl >/dev/null; then coredumpctl list --no-pager || true; fi
+          } > diagnostics/host.txt
+          cat diagnostics/host.txt
+      - name: Retain synthetic diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-diagnostic-${{ matrix.label }}-${{ matrix.os }}-${{ github.run_attempt }}
+          path: diagnostics/
+          if-no-files-found: warn
+          retention-days: 7

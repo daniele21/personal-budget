@@ -1,0 +1,5 @@
+# Diagnostic-only A/B experiment: archive and CSV E2E
+Do not merge or publish this diagnostic branch. No app source or release changes.
+Baseline 52039d0c5b86e4e73843c5cf0d71c2f7e64a99b9; failing main 0757d482bf366f633a6210c7d56fa3886a170ce7. The production and test files involved are unchanged across them; both failed post-merge attempts close WebKit before confirmation and one Chromium export returned zero bytes before retry passed.
+Run the unmodified shard with lifecycle logging (test-only instrumentation), then repeat the isolated WebKit and CSV journeys without retries on both source SHAs and both Ubuntu images. Preserve synthetic traces, videos, screenshots, browser stderr and kernel resource evidence. Do not equate one successful run with root cause. Compare exact source, environment, order dependence, crash vs close, and CSV seed vs download.
+No Play secrets, no actual financial data, no hosted gate replacement, no changes to main. Validation of any eventual fix remains subject to the repository selector.
