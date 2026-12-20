@@ -248,6 +248,7 @@ interface AppDataContextType {
   state: AppDataState;
   dispatch: (action: AppDataAction) => void;
   createTransactionVerified: (transaction: Transaction) => Promise<void>;
+  createManualTransactionVerified: (transaction: Transaction) => Promise<void>;
   commitPreparedTransactionImport: (prepared: PreparedTransactionImport) => Promise<CommitTransactionImportResult>;
   commitExistingTransactionImport: (transactions: Transaction[]) => Promise<CommitTransactionImportResult>;
   undoTransactionImport: (token: ImportUndoToken) => Promise<UndoImportResult>;
@@ -341,6 +342,12 @@ export const AppDataProvider = ({ children }: { children: React.ReactNode }) => 
     reactDispatch({ type: 'transactions/verified-replaced', transactions: data.transactions });
   }, []);
 
+  // Reuse the single-key verified ledger mutation and its rollback contract.
+  const createManualTransactionVerified = useCallback(async (transaction: Transaction) => {
+    const result = commitExistingTransactions([transaction]);
+    hydrateVerifiedTransactions(result.data);
+  }, [hydrateVerifiedTransactions]);
+
   const commitPreparedTransactionImport = useCallback(async (prepared: PreparedTransactionImport) => {
     const result = await commitTransactionImport(prepared);
     hydrateVerifiedTransactions(result.data);
@@ -415,6 +422,7 @@ export const AppDataProvider = ({ children }: { children: React.ReactNode }) => 
     state,
     dispatch,
     createTransactionVerified,
+    createManualTransactionVerified,
     commitPreparedTransactionImport,
     commitExistingTransactionImport,
     undoTransactionImport,
@@ -435,6 +443,7 @@ export const AppDataProvider = ({ children }: { children: React.ReactNode }) => 
     state,
     dispatch,
     createTransactionVerified,
+    createManualTransactionVerified,
     commitPreparedTransactionImport,
     commitExistingTransactionImport,
     undoTransactionImport,

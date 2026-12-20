@@ -63,7 +63,7 @@ export function AnalyticsLensControl({
         />
         {showInfo && (
           <InfoPopover
-            title="Actual vs Net of Extras"
+            title="All transactions or without extras?"
             eyebrow="Spending View"
             subtitle="Choose how exceptional transactions are handled in totals."
           >
@@ -71,14 +71,14 @@ export function AnalyticsLensControl({
               <section className="rounded-2xl border border-primary/15 bg-primary/5 p-3.5">
                 <h4 className="font-bold text-on-surface text-sm">Actual</h4>
                 <p className="mt-1 text-on-surface-variant">
-                  Includes all transactions without exception (regular spending plus one-off extra expenses or windfalls).
+                  Includes all recorded transactions, including one-off expenses and income. Refunds still offset reported expenses.
                 </p>
               </section>
 
               <section className="rounded-2xl border border-secondary/20 bg-secondary-container/20 p-3.5">
                 <h4 className="font-bold text-on-surface text-sm">Net of Extras</h4>
                 <p className="mt-1 text-on-surface-variant">
-                  Filters out non-recurring transactions marked as <strong>Extra</strong>. This gives a normalized view of your baseline monthly lifestyle and recurring spend.
+                  Excludes transactions marked as <strong>Extra</strong>, including one-off income. Regular transactions and refunds remain included.
                 </p>
               </section>
 

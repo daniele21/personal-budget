@@ -32,6 +32,7 @@ describe('AddTransaction progressive disclosure', () => {
     mockUseApp.mockReturnValue({
       transactions: [],
       setTransactions: vi.fn(),
+      createManualTransactionVerified: vi.fn().mockResolvedValue(undefined),
       recurring: [],
       setRecurring: vi.fn(),
       categories: ['Food', 'Travel'],
@@ -94,6 +95,46 @@ describe('AddTransaction progressive disclosure', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Enter a title to describe this transaction.');
   });
 
+  it('keeps the form when verified saving fails', async () => {
+    const user = userEvent.setup();
+    const save = vi.fn().mockRejectedValue(new Error('storage unavailable'));
+    mockUseApp.mockReturnValue({
+      transactions: [], setTransactions: vi.fn(), recurring: [], setRecurring: vi.fn(),
+      categories: ['Food'], addCategory: vi.fn(), createManualTransactionVerified: save,
+    });
+    renderPage();
+    await user.type(screen.getByRole('textbox', { name: 'Transaction title' }), 'Lunch');
+    await user.click(screen.getByRole('button', { name: /Edit amount/ }));
+    await user.click(screen.getByRole('button', { name: '1' }));
+    await user.click(screen.getByRole('button', { name: 'Confirm Amount' }));
+    await user.click(screen.getByRole('button', { name: 'Save expense' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not save this transaction');
+    expect(screen.getByRole('textbox', { name: 'Transaction title' })).toHaveValue('Lunch');
+    expect(save).toHaveBeenCalledOnce();
+    expect(screen.getByRole('button', { name: 'Save expense' })).toBeEnabled();
+  });
+
+  it('shows explicit recent-category and title shortcuts without changing the amount', async () => {
+    const user = userEvent.setup();
+    mockUseApp.mockReturnValue({
+      transactions: [
+        { id: '1', amount: 8, type: 'expense', category: 'Travel', date: '2026-12-01', title: 'Train ticket', description: '', paymentMethod: 'Card' },
+        { id: '2', amount: 9, type: 'expense', category: 'Archived', date: '2026-12-02', title: 'Train old', description: '', paymentMethod: 'Card' },
+      ],
+      setTransactions: vi.fn(), recurring: [], setRecurring: vi.fn(), categories: ['Food', 'Travel'],
+      addCategory: vi.fn(), createManualTransactionVerified: vi.fn(),
+    });
+    renderPage();
+    await user.click(within(screen.getByRole('group', { name: 'Recent categories' })).getByRole('button', { name: 'Travel' }));
+    expect(screen.getByRole('button', { name: /Category: Travel/i })).toBeInTheDocument();
+    await user.type(screen.getByRole('textbox', { name: 'Transaction title' }), 'Tr');
+    const titles = screen.getByRole('group', { name: 'Recent titles' });
+    expect(within(titles).queryByRole('button', { name: 'Train old' })).not.toBeInTheDocument();
+    await user.click(within(titles).getByRole('button', { name: 'Train ticket' }));
+    expect(screen.getByRole('textbox', { name: 'Transaction title' })).toHaveValue('Train ticket');
+    expect(screen.getByRole('button', { name: /Edit amount, currently.*0.00/ })).toBeInTheDocument();
+  });
+
   it('opens advanced fields when editing meaningful existing values', () => {
     mockUseApp.mockReturnValue({
       transactions: [{
@@ -108,6 +149,7 @@ describe('AddTransaction progressive disclosure', () => {
         reportingClass: 'reimbursement',
       }],
       setTransactions: vi.fn(),
+      createManualTransactionVerified: vi.fn().mockResolvedValue(undefined),
       recurring: [],
       setRecurring: vi.fn(),
       categories: ['Food', 'Travel'],

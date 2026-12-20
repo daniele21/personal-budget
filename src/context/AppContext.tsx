@@ -70,6 +70,7 @@ interface AppState {
   // Compatible Actions
   addTransaction: (tx: Transaction) => void;
   createTransactionVerified: (tx: Transaction) => Promise<void>;
+  createManualTransactionVerified: (tx: Transaction) => Promise<void>;
   commitPreparedTransactionImport: (prepared: PreparedTransactionImport) => Promise<CommitTransactionImportResult>;
   commitExistingTransactionImport: (transactions: Transaction[]) => Promise<CommitTransactionImportResult>;
   undoTransactionImport: (token: ImportUndoToken) => Promise<UndoImportResult>;
@@ -132,6 +133,7 @@ const MainAppWrapper = ({ children }: { children: React.ReactNode }) => {
     state,
     dispatch,
     createTransactionVerified,
+    createManualTransactionVerified,
     commitPreparedTransactionImport,
     commitExistingTransactionImport,
     undoTransactionImport,
@@ -283,6 +285,7 @@ const MainAppWrapper = ({ children }: { children: React.ReactNode }) => {
 
     addTransaction,
     createTransactionVerified,
+    createManualTransactionVerified,
     commitPreparedTransactionImport,
     commitExistingTransactionImport,
     undoTransactionImport,
@@ -352,6 +355,7 @@ const MainAppWrapper = ({ children }: { children: React.ReactNode }) => {
     deleteAuthIdentity,
     addTransaction,
     createTransactionVerified,
+    createManualTransactionVerified,
     commitPreparedTransactionImport,
     commitExistingTransactionImport,
     undoTransactionImport,
