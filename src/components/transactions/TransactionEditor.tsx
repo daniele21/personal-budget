@@ -47,6 +47,10 @@ interface TransactionEditorProps {
   allowNotesAndReceipt?: boolean;
   typeLocked?: boolean;
   busy?: boolean;
+  submitDisabled?: boolean;
+  saveError?: string | null;
+  recentCategories?: string[];
+  titleSuggestions?: string[];
   context?: React.ReactNode;
   recurringNotice?: React.ReactNode;
   secondaryAction?: React.ReactNode;
@@ -85,6 +89,10 @@ export function TransactionEditor({
   allowNotesAndReceipt = true,
   typeLocked = false,
   busy = false,
+  submitDisabled = false,
+  saveError,
+  recentCategories = [],
+  titleSuggestions = [],
   context,
   recurringNotice,
   secondaryAction,
@@ -130,9 +138,10 @@ export function TransactionEditor({
     >
       <form
         noValidate
+        aria-busy={busy}
         onSubmit={(event) => {
           event.preventDefault();
-          void onSubmit();
+          if (!busy && !submitDisabled) void onSubmit();
         }}
         className="space-y-3"
       >
@@ -158,7 +167,7 @@ export function TransactionEditor({
             <SegmentedControl
               value={type}
               onChange={setType}
-              disabled={typeLocked}
+              disabled={typeLocked || busy}
               ariaLabel={typeLocked
                 ? 'Transaction type, detected payments are expenses'
                 : 'Transaction type'}
@@ -178,6 +187,7 @@ export function TransactionEditor({
             }`}>Amount</p>
             <button
               type="button"
+              disabled={busy}
               onClick={() => setIsKeypadOpen(true)}
               className="group relative inline-flex min-h-12 max-w-full items-baseline justify-center rounded-xl px-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
               aria-label={`Edit amount, currently ${APP_CONFIG.currency}${amount}`}
@@ -230,6 +240,7 @@ export function TransactionEditor({
               </div>
               <input
                 ref={titleInputRef}
+                disabled={busy}
                 id="transaction-title"
                 required
                 aria-invalid={Boolean(errors.title)}
@@ -256,10 +267,23 @@ export function TransactionEditor({
                 </p>
               )}
             </div>
+            {titleSuggestions.length > 0 && (
+              <div role="group" aria-label="Recent titles" className="flex flex-wrap gap-1.5 px-1">
+                <p className="w-full text-xs font-medium text-on-surface-variant">Suggested titles</p>
+                {titleSuggestions.map((suggestion) => (
+                  <button key={suggestion} type="button" disabled={busy}
+                    onClick={() => { setTitle(suggestion); clearError?.('title'); }}
+                    className="min-h-12 max-w-full rounded-xl border border-outline-variant/25 bg-surface-container-lowest px-3 text-xs font-medium text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30">
+                    <span className="block truncate">{suggestion}</span>
+                  </button>
+                ))}
+              </div>
+            )}
 
             <div className="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-outline-variant/20 bg-outline-variant/30 shadow-sm shadow-primary/5">
               <div className="bg-surface-container-lowest">
                 <CategoryPicker
+                  disabled={busy}
                   categories={categories}
                   value={category}
                   density="compact"
@@ -274,6 +298,7 @@ export function TransactionEditor({
               <div className="flex min-h-16 min-w-0 flex-col justify-center bg-surface-container-lowest px-3.5 py-3 transition-colors focus-within:bg-primary/5 hover:bg-surface-container-low">
                 <label htmlFor="transaction-date" className="mb-0.5 block text-micro font-bold text-on-surface-variant">Date</label>
                 <input
+                  disabled={busy}
                   id="transaction-date"
                   required
                   type="date"
@@ -287,6 +312,18 @@ export function TransactionEditor({
                 />
               </div>
             </div>
+            {recentCategories.length > 0 && (
+              <div role="group" aria-label="Recent categories" className="flex flex-wrap gap-1.5 px-1">
+                <p className="w-full text-xs font-medium text-on-surface-variant">Recent categories</p>
+                {recentCategories.map((suggestion) => (
+                  <button key={suggestion} type="button" disabled={busy} aria-pressed={category === suggestion}
+                    onClick={() => { setCategory(suggestion); clearError?.('category'); }}
+                    className={`min-h-12 max-w-full rounded-xl border px-3 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 ${category === suggestion ? 'border-primary/30 bg-primary/10 text-primary' : 'border-outline-variant/25 bg-surface-container-lowest text-on-surface'}`}>
+                    <span className="block truncate">{suggestion}</span>
+                  </button>
+                ))}
+              </div>
+            )}
             {(errors.category || errors.date) && (
               <p role="alert" className="px-1 text-xs font-medium text-tertiary">
                 {errors.category ?? errors.date}
@@ -411,7 +448,8 @@ export function TransactionEditor({
         {secondaryAction}
 
         <div className={`sticky ${stickyBottomClassName} z-20 -mx-1 rounded-2xl bg-surface/90 p-1 backdrop-blur-md`}>
-          <Button type="submit" fullWidth disabled={busy} className="min-h-12 rounded-2xl text-sm">
+          {saveError && <p role="alert" className="px-2 py-2 text-sm text-tertiary">{saveError}</p>}
+          <Button type="submit" fullWidth disabled={busy || submitDisabled} className="min-h-12 rounded-2xl text-sm">
             {busy ? 'Saving securely…' : submitLabel}
           </Button>
         </div>

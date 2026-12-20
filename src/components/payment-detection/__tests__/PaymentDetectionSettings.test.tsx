@@ -143,6 +143,7 @@ describe('PaymentDetectionSettings', () => {
     render(<PaymentDetectionSettings />);
 
     expect(screen.getByText('Reconnecting')).toBeInTheDocument();
+    expect(screen.getByRole('status', { name: 'Detection status summary' })).toHaveTextContent('New payments may be missed until Android reconnects.');
     expect(screen.queryByText('Active')).not.toBeInTheDocument();
     expect(screen.getByText(/listener is reconnecting/i)).toBeInTheDocument();
   });

@@ -250,6 +250,25 @@ export function PaymentDetectionSettings() {
         </span>
       </div>
 
+      <div className="rounded-2xl border border-outline-variant/20 bg-surface-container-lowest p-4 space-y-2" role="status" aria-label="Detection status summary">
+        <p className="text-sm font-semibold text-on-surface">
+          {diagnosticsError ? 'Detection status could not be checked.' :
+            !status.requestedEnabled ? 'Payment detection is paused.' :
+            !hasSelectedApps ? 'Choose the apps you want Aura to monitor.' :
+            !accessGranted || upgradeRequired ? 'Android notification access needs attention.' :
+            !listenerReady ? 'New payments may be missed until Android reconnects.' :
+            !snapshotVerified ? 'Android is connected, but detection has not been verified.' :
+            !alertsReady ? 'Detection is connected, but payment alerts are unavailable.' :
+            'Android connection and notification scan verified.'}
+        </p>
+        <p className="text-xs leading-relaxed text-on-surface-variant">
+          {status.requestedEnabled && listenerReady && snapshotVerified
+            ? 'A successful scan does not guarantee delivery of future payment notifications.'
+            : 'Your recorded transactions are separate from detection.'}
+        </p>
+        <p className="text-xs font-medium text-on-surface-variant">{status.selectedPackages.length} selected {status.selectedPackages.length === 1 ? 'app' : 'apps'}</p>
+      </div>
+
       {status.requestedEnabled && !hasSelectedApps && (
         <p role="status" className="rounded-2xl bg-surface-container-low p-3 text-xs text-on-surface-variant">
           No payment sources are selected. Choose at least one installed payment app below.
@@ -257,7 +276,8 @@ export function PaymentDetectionSettings() {
       )}
       {status.requestedEnabled && accessGranted && !listenerReady &&
         !upgradeRequired && (
-          <div role="status" className="space-y-1 px-1 text-xs text-on-surface-variant">
+          <details className="space-y-2 rounded-2xl border border-outline-variant/20 p-3 text-xs text-on-surface-variant">
+            <summary className="cursor-pointer min-h-12 py-3 font-semibold text-on-surface">Android connection details</summary>
             <p>
               {noV2StartupEvidence
                 ? 'Android has not started the V2 listener during this diagnostic session, despite a recovery request.'
@@ -278,7 +298,7 @@ export function PaymentDetectionSettings() {
                     ? 'Android reports background restriction. Review Aura app battery/background settings; this alone does not prove the cause.'
                     : 'If this persists, open Android access and re-enable Aura payment detection (V2). No app data reset is required. This does not guarantee Android will rebind.'}
             </p>
-          </div>
+          </details>
         )}
       {enabled && (
         <p className="px-1 text-xs text-on-surface-variant">
@@ -309,7 +329,7 @@ export function PaymentDetectionSettings() {
                 type="button"
                 onClick={() => void handleRepairListener()}
                 disabled={busy}
-                className="mt-2 min-h-10 rounded-xl px-3 text-xs font-bold text-primary hover:bg-primary/10 disabled:opacity-50"
+                className="mt-2 min-h-12 rounded-xl px-3 text-xs font-bold text-primary hover:bg-primary/10 disabled:opacity-50"
               >
                 Upgrade Android access
               </button>
@@ -348,7 +368,7 @@ export function PaymentDetectionSettings() {
                       type="button"
                       disabled={busy}
                       onClick={() => void handleRestoreAccess()}
-                      className="min-h-10 rounded-xl px-3 text-xs font-bold text-primary hover:bg-primary/10 disabled:opacity-50"
+                      className="min-h-12 rounded-xl px-3 text-xs font-bold text-primary hover:bg-primary/10 disabled:opacity-50"
                     >
                       Review Android listener access
                     </button>
@@ -390,7 +410,7 @@ export function PaymentDetectionSettings() {
                 type="button"
                 onClick={() => void handleOpenAlertSettings()}
                 disabled={busy}
-                className="mt-2 min-h-10 rounded-xl px-3 text-xs font-bold text-primary hover:bg-primary/10 disabled:opacity-50"
+                className="mt-2 min-h-12 rounded-xl px-3 text-xs font-bold text-primary hover:bg-primary/10 disabled:opacity-50"
               >
                 Open payment alert settings
               </button>
@@ -447,7 +467,7 @@ export function PaymentDetectionSettings() {
 
       {status.diagnostics && (
         <details className="rounded-2xl border border-outline-variant/15 bg-surface-container-lowest p-4">
-          <summary className="cursor-pointer text-sm font-bold text-on-surface">
+          <summary className="cursor-pointer min-h-12 py-3 text-sm font-bold text-on-surface">
             Local detector diagnostics
           </summary>
           <p className="mt-2 text-xs leading-relaxed text-on-surface-variant">
@@ -461,7 +481,7 @@ export function PaymentDetectionSettings() {
           <button
             type="button"
             onClick={() => void refreshDiagnostics().catch(() => undefined)}
-            className="mt-2 min-h-10 rounded-xl px-3 text-xs font-bold text-primary hover:bg-primary/10"
+            className="mt-2 min-h-12 rounded-xl px-3 text-xs font-bold text-primary hover:bg-primary/10"
           >
             Refresh diagnostics
           </button>

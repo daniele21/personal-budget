@@ -115,8 +115,8 @@ function renderNavTab(item: NavItem, isActive: boolean) {
 
       <span
         className={cn(
-          'max-w-full whitespace-nowrap font-medium leading-none tracking-tight transition-colors',
-          'text-[clamp(0.5rem,2.4vw,0.6875rem)]',
+          'max-w-full break-words text-center font-medium leading-tight tracking-tight transition-colors',
+          'text-[0.6875rem]',
           isActive ? 'font-semibold text-primary' : 'text-on-surface-variant',
         )}
       >

@@ -24,6 +24,7 @@ import { CashFlowPreview } from '../components/dashboard/CashFlowPreview';
 import { useBudgetAlerts } from '../hooks/useBudgetAlerts';
 import {
   calculateTotalsByLens,
+  analyzeBudgets,
   filterByAnalyticsLens,
   formatMonthLabel,
   safeToSpendByLens,
@@ -35,6 +36,7 @@ import { TransactionDetailSheet } from '../components/transactions/TransactionDe
 import { Transaction } from '../types';
 import { haptics } from '../utils/haptics';
 import { useToast } from '../components/Toast';
+import { getUpcomingExpenses } from '../domain/upcomingExpenses';
 import { ExtraTransactionBadge } from '../components/ExtraTransactionBadge';
 
 // ─── Dashboard ──────────────────────────────────────────────────────────────
@@ -44,6 +46,7 @@ export const Dashboard = () => {
     transactions,
     setTransactions,
     budgets,
+    recurring,
     monthlyBudget,
     monthlyTransactions,
     expenseMomChange,
@@ -78,7 +81,8 @@ export const Dashboard = () => {
   );
   const { remaining: safeAmount, usedPercent, effectiveLimit } = safeToSpendData;
   const animatedSafeAmount = useAnimatedNumber(safeAmount);
-  const isOverBudget = safeToSpendTotals.expenses > effectiveLimit;
+  const hasMonthlyBudget = effectiveLimit > 0;
+  const isOverBudget = hasMonthlyBudget && safeToSpendTotals.expenses > effectiveLimit;
   const homeInsights = [
     isOverBudget ? `Spending is ${formatCurrency(safeToSpendTotals.expenses - effectiveLimit)} over the monthly limit.` : null,
     !isOverBudget && usedPercent >= 80 ? `${usedPercent}% of the monthly limit has been used.` : null,
@@ -102,6 +106,15 @@ export const Dashboard = () => {
     : selectedMonthStart > currentMonthStart
       ? `${daysInSelectedMonth} days in month`
       : `${daysInSelectedMonth - today.getDate() + 1} days including today`;
+
+  const isCurrentMonth = selectedMonthStart.getTime() === currentMonthStart.getTime();
+  const daysLeft = daysInSelectedMonth - today.getDate() + 1;
+  const dailyBudget = isCurrentMonth && monthlyBudget > 0 && safeAmount > 0
+    ? Math.floor(safeAmount * 100 / daysLeft) / 100 : null;
+  const budgetsToWatch = analyzeBudgets(budgets, filterByAnalyticsLens(monthlyTransactions, lens))
+    .filter((budget) => budget.status !== 'ok' && budget.limit > 0)
+    .sort((a, b) => b.percent - a.percent).slice(0, 3);
+  const upcoming = isCurrentMonth ? getUpcomingExpenses(recurring, transactions, today).slice(0, 3) : [];
 
   // ── Month navigation ───────────────────────────────────────────────
   const handlePrevMonth = () => {
@@ -203,7 +216,7 @@ export const Dashboard = () => {
                       </p>
                     </section>
                     <p className="text-on-surface-variant">
-                      Income is shown separately in cash flow and does not change your monthly spending limit. Refunds reduce net spent expenses, while the result never exceeds your configured budget.
+                      The daily figure divides the remaining budget by the days left, including today. It does not deduct future scheduled expenses or estimate your bank balance. Income is shown separately in cash flow and does not change your monthly spending limit. Refunds reduce net spent expenses, while the result never exceeds your configured budget.
                     </p>
                   </div>
                 </InfoPopover>
@@ -215,17 +228,25 @@ export const Dashboard = () => {
                     'text-inverse-on-surface',
                   )}
                 >
-                  {formatCurrency(animatedSafeAmount)}
+                  {hasMonthlyBudget ? formatCurrency(animatedSafeAmount) : '—'}
                 </p>
               ) : (
                 <Skeleton className="h-10 w-32 bg-white/15" />
               )}
               <p className="text-xs font-normal text-inverse-on-surface-variant">
-                {formatCurrency(safeToSpendTotals.expenses)} spent of {formatCurrency(effectiveLimit)}
+                {hasMonthlyBudget ? `${formatCurrency(safeToSpendTotals.expenses)} spent of ${formatCurrency(effectiveLimit)}` : `${formatCurrency(safeToSpendTotals.expenses)} spent`}
               </p>
               <p className="text-xs font-normal text-inverse-on-surface-variant">
                 {periodStatus}
               </p>
+              {isHydrated && dailyBudget !== null && (
+                <p className="text-sm font-semibold text-inverse-on-surface">
+                  {formatCurrency(dailyBudget)} / day of remaining budget
+                </p>
+              )}
+              {isHydrated && monthlyBudget <= 0 && (
+                <p className="text-xs text-inverse-on-surface-variant">Set a monthly budget to see your spending allowance.</p>
+              )}
             </div>
             {/* Gauge with hidden text labels below it for mockup matching */}
             <div className="shrink-0 scale-90 origin-right">
@@ -234,12 +255,46 @@ export const Dashboard = () => {
                 'mt-1 justify-center text-center text-xs',
                 isOverBudget ? 'aura-status-danger' : usedPercent > 80 ? 'aura-status-warning' : 'aura-status-primary',
               )}>
-                {usedPercent}% used · {isOverBudget ? 'Over budget' : 'On track'}
+                {hasMonthlyBudget ? `${usedPercent}% used · ${isOverBudget ? 'Over budget' : 'On track'}` : 'No budget set'}
               </p>
             </div>
           </div>
         </FocalSummaryCard>
       </Link>
+
+      {isHydrated && upcoming.length > 0 && (
+        <Card as="section" aria-label="Upcoming expenses" className="space-y-2 p-4">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-headline text-base font-semibold text-on-surface">Upcoming expenses this month</h3>
+            <Link to="/planning" className="flex min-h-12 shrink-0 items-center text-xs font-semibold text-primary">View plan</Link>
+          </div>
+          <p className="text-xs text-on-surface-variant">Scheduled recurring expenses, not yet recorded.</p>
+          {upcoming.map((item) => (
+            <div key={item.id} className="flex items-center justify-between gap-3 border-t border-outline-variant/20 pt-2">
+              <div className="min-w-0"><p className="break-words text-sm font-medium text-on-surface">{item.title}</p>
+                <p className="text-xs text-on-surface-variant">{new Date(item.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}</p></div>
+              <span className="shrink-0 text-sm font-semibold tabular-nums">{formatCurrency(item.amount)}</span>
+            </div>
+          ))}
+        </Card>
+      )}
+      {isHydrated && isCurrentMonth && budgetsToWatch.length > 0 && (
+        <Card as="section" aria-label="Budgets to watch" className="space-y-2 p-4">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-headline text-base font-semibold text-on-surface">Budgets to watch</h3>
+            <Link to="/budgets" className="flex min-h-12 shrink-0 items-center text-xs font-semibold text-primary">View budgets</Link>
+          </div>
+          {budgetsToWatch.map((budget) => (
+            <div key={budget.category} className="flex items-center justify-between gap-3 border-t border-outline-variant/20 pt-2">
+              <p className="min-w-0 break-words text-sm font-medium text-on-surface">{budget.category}</p>
+              <div className="shrink-0 text-right">
+                <p className="text-sm font-semibold tabular-nums">{Math.round(budget.percent)}% used</p>
+                <p className="text-xs text-on-surface-variant">{budget.spent > budget.limit ? `${formatCurrency(budget.spent - budget.limit)} over` : `${formatCurrency(budget.remaining)} left`}</p>
+              </div>
+            </div>
+          ))}
+        </Card>
+      )}
 
       {/* ── 3. Monthly summary ─────────────────────────────────────────── */}
       <Card data-tour-id="home-monthly-summary" className="grid grid-cols-2 p-0">

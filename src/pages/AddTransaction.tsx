@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Transaction, TransactionReportingClass } from '../types';
 import { useToast } from '../components/Toast';
@@ -6,13 +6,14 @@ import { useApp } from '../context/AppContext';
 import { upsertRecurringOverride } from '../domain/recurring';
 import { getLocalDateInputValue } from '../utils/dates';
 import { attachmentRepository } from '../repositories/attachmentRepository';
+import { getEntrySuggestions } from '../domain/entrySuggestions';
 import { TransactionEditor } from '../components/transactions/TransactionEditor';
 
 export const AddTransaction = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { toast } = useToast();
-  const { transactions, setTransactions, recurring, setRecurring, categories, addCategory } = useApp();
+  const { transactions, setTransactions, recurring, setRecurring, categories, addCategory, createManualTransactionVerified } = useApp();
   const [amount, setAmount] = useState('0.00');
   const [type, setType] = useState<'expense' | 'income'>('expense');
   const [category, setCategory] = useState(categories[0]);
@@ -23,6 +24,11 @@ export const AddTransaction = () => {
   const [date, setDate] = useState(() => getLocalDateInputValue());
   const [paymentMethod, setPaymentMethod] = useState('Debit Card');
   const [attachmentUrl, setAttachmentUrl] = useState<string | undefined>(undefined);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saveBlocked, setSaveBlocked] = useState(false);
+  const submitting = useRef(false);
+  const suggestions = id ? undefined : getEntrySuggestions(transactions, categories, type, title);
   const editingTransaction = id ? transactions.find((transaction) => transaction.id === id) : undefined;
 
   useEffect(() => {
@@ -54,6 +60,7 @@ export const AddTransaction = () => {
   }, [reportingClass, type]);
 
   const handleSave = async () => {
+    if (submitting.current || saveBlocked) return;
     const trimmedTitle = title.trim();
     if (!trimmedTitle) {
       setTitleError('Enter a title to describe this transaction.');
@@ -64,17 +71,21 @@ export const AddTransaction = () => {
     setTitleError(null);
 
     const parsedAmount = parseFloat(amount);
-    if (isNaN(parsedAmount) || parsedAmount <= 0) {
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
       toast('Please enter a valid amount greater than 0', 'warning');
       return;
     }
 
-    if (!date) {
+    if (!date || !Number.isFinite(Date.parse(date))) {
       toast('Please select a date', 'warning');
       return;
     }
     
-    const transactionId = id || Math.random().toString(36).substr(2, 9);
+    if (!id && !categories.includes(category)) {
+      toast('Please select a category', 'warning');
+      return;
+    }
+    const transactionId = id || crypto.randomUUID();
     const existingTransaction = id ? transactions.find((transaction) => transaction.id === id) : undefined;
     
     const newTransaction: Transaction = {
@@ -91,55 +102,78 @@ export const AddTransaction = () => {
       sourceRecurringId: existingTransaction?.sourceRecurringId,
       sourceMonthKey: existingTransaction?.sourceMonthKey,
       recurringEdited: existingTransaction?.sourceRecurringId ? true : existingTransaction?.recurringEdited,
-      reportingClass: existingTransaction?.sourceRecurringId ? undefined : reportingClass,
+      reportingClass: !existingTransaction?.sourceRecurringId && (reportingClass === 'extra' || (type === 'income' && reportingClass === 'reimbursement')) ? reportingClass : undefined,
       reportingNote: undefined,
     };
 
-    if (attachmentUrl && attachmentUrl !== 'indexeddb') {
-      await attachmentRepository.saveAttachment(transactionId, attachmentUrl);
-    } else if (!attachmentUrl) {
-      await attachmentRepository.deleteAttachment(transactionId);
-    }
-
-    if (id) {
-      setTransactions(transactions.map(t => t.id === id ? newTransaction : t));
-
-      if (existingTransaction?.sourceRecurringId && existingTransaction.sourceMonthKey) {
-        const parentRecurring = recurring.find((bill) => bill.id === existingTransaction.sourceRecurringId);
-
-        if (parentRecurring) {
-          const nextRecurring = recurring.map((bill) => (
-            bill.id === parentRecurring.id
-              ? upsertRecurringOverride(bill, {
-                monthKey: existingTransaction.sourceMonthKey,
-                occurrenceKey: existingTransaction.sourceMonthKey,
-                amount: newTransaction.amount,
-                type: newTransaction.type,
-                category: newTransaction.category,
-                title: newTransaction.title,
-                description: newTransaction.description,
-                paymentMethod: newTransaction.paymentMethod,
-                date: newTransaction.date,
-              })
-              : bill
-          ));
-
-          setRecurring(nextRecurring);
+    submitting.current = true;
+    setSaving(true);
+    setSaveError(null);
+    let attachmentAttempted = false;
+    try {
+      if (attachmentUrl && attachmentUrl !== 'indexeddb') {
+        attachmentAttempted = true;
+        await attachmentRepository.saveAttachment(transactionId, attachmentUrl);
+        if (!id && await attachmentRepository.getAttachment(transactionId) !== attachmentUrl) {
+          throw new Error('receipt_readback_failed');
         }
+      } else if (id && !attachmentUrl) {
+        await attachmentRepository.deleteAttachment(transactionId);
       }
-    } else {
-      setTransactions([newTransaction, ...transactions]);
+
+      if (id) {
+        setTransactions(transactions.map(t => t.id === id ? newTransaction : t));
+
+        if (existingTransaction?.sourceRecurringId && existingTransaction.sourceMonthKey) {
+          const parentRecurring = recurring.find((bill) => bill.id === existingTransaction.sourceRecurringId);
+
+          if (parentRecurring) {
+            const nextRecurring = recurring.map((bill) => (
+              bill.id === parentRecurring.id
+                ? upsertRecurringOverride(bill, {
+                  monthKey: existingTransaction.sourceMonthKey,
+                  occurrenceKey: existingTransaction.sourceMonthKey,
+                  amount: newTransaction.amount,
+                  type: newTransaction.type,
+                  category: newTransaction.category,
+                  title: newTransaction.title,
+                  description: newTransaction.description,
+                  paymentMethod: newTransaction.paymentMethod,
+                  date: newTransaction.date,
+                })
+                : bill
+            ));
+
+            setRecurring(nextRecurring);
+          }
+        }
+      } else {
+        await createManualTransactionVerified(newTransaction);
+      }
+
+      toast(
+        existingTransaction?.sourceRecurringId
+          ? 'Recurring transaction updated for this occurrence only!'
+          : id
+            ? 'Transaction updated!'
+            : 'Transaction saved!',
+        'success',
+      );
+      navigate('/transactions');
+    } catch (error) {
+      const code = error && typeof error === 'object' && 'code' in error ? error.code : null;
+      const uncertain = code === 'rollback_failed' || code === 'transaction_id_collision';
+      if (!id && attachmentAttempted && !uncertain) {
+        await attachmentRepository.deleteAttachment(transactionId).catch(() => undefined);
+      }
+      if (uncertain) setSaveBlocked(true);
+      setSaveError(uncertain
+        ? 'Saving could not be verified. Reload Aura and check your transaction history before trying again.'
+        : 'Could not save this transaction. Your entries are still here. Please try again.');
+    } finally {
+      submitting.current = false;
+      setSaving(false);
     }
-    
-    toast(
-      existingTransaction?.sourceRecurringId
-        ? 'Recurring transaction updated for this occurrence only!'
-        : id
-          ? 'Transaction updated!'
-          : 'Transaction saved!',
-      'success',
-    );
-    navigate('/transactions');
   };
 
   return (
@@ -168,6 +202,11 @@ export const AddTransaction = () => {
         setCategory(name);
       }}
       onSubmit={handleSave}
+      busy={saving}
+      submitDisabled={saveBlocked}
+      saveError={saveError}
+      recentCategories={suggestions?.categories}
+      titleSuggestions={suggestions?.titles}
       submitLabel={`${id ? 'Update' : 'Save'} ${type}`}
       errors={{ title: titleError ?? undefined }}
       clearError={(field) => {

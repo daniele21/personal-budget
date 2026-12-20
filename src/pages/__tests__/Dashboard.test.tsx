@@ -156,12 +156,24 @@ describe('Dashboard safe-to-spend lens', () => {
     expect(screen.getByText('-50% vs previous month')).toBeInTheDocument();
   });
 
+  it('shows a daily budget for the current month', () => {
+    renderDashboard([transaction({ amount: 100 })]);
+    expect(screen.getByText(/day of remaining budget/)).toBeInTheDocument();
+  });
+
+  it('does not present a missing monthly budget as spendable money', () => {
+    renderDashboard([transaction({ amount: 100 })], { monthlyBudget: 0 });
+    expect(screen.getByText('No budget set')).toBeInTheDocument();
+    expect(screen.queryByText(/day of remaining budget/)).not.toBeInTheDocument();
+  });
+
   it('describes past months as closed instead of showing days remaining', () => {
     const pastMonth = new Date();
     pastMonth.setMonth(pastMonth.getMonth() - 1, 1);
     renderDashboard([transaction({ amount: 100 })], { selectedMonth: pastMonth });
 
     expect(screen.getByText('Month closed')).toBeInTheDocument();
+    expect(screen.queryByText(/day of remaining budget/)).not.toBeInTheDocument();
     expect(screen.queryByText(/days remaining/)).not.toBeInTheDocument();
   });
 });
