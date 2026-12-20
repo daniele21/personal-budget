@@ -19,14 +19,15 @@ export function useFocusTrap<T extends HTMLElement>(ref: RefObject<T | null>, ac
   useEffect(() => {
     if (!active) return;
 
-    const root = ref.current;
+    const root: HTMLElement | null = ref.current;
     if (!root) return;
     const previouslyFocused = document.activeElement instanceof HTMLElement
       ? document.activeElement
       : null;
 
-    const getFocusable = () => Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
-      .filter((element) => !element.matches(':disabled, [hidden]') && !element.closest('[hidden], [inert]'));
+    const getFocusable = (): HTMLElement[] => Array.from(root.querySelectorAll(FOCUSABLE_SELECTOR))
+      .filter((element): element is HTMLElement => element instanceof HTMLElement &&
+        !element.matches(':disabled, [hidden]') && !element.closest('[hidden], [inert]'));
     const preferredFocus = root.querySelector('[data-autofocus="true"]') as HTMLElement | null;
     (preferredFocus ?? getFocusable()[0])?.focus();
 

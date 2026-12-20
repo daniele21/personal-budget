@@ -129,7 +129,7 @@ export function RestoreArchiveConfirmDialog({
       await restorePreparedArchive(prepared, {
         acceptWarnings: warningsAccepted,
         confirmReplaceExisting: confirmed,
-        safetyCopyPassphrase,
+        safetyCopyPassphrase: safetyPassphrase,
         onSafetyArchiveReady: (archive) => {
           if (!mounted.current) return Promise.resolve(null);
           return new Promise<File | null>((resolve) => {
