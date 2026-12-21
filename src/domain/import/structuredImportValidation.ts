@@ -10,6 +10,7 @@ import {
   type StructuredImportValidationResult,
   type ValidatedStructuredImportRow,
 } from './structuredImportTypes';
+import { adaptItalianBankStatement } from './italianBankStatement';
 
 export interface ValidateStructuredImportOptions {
   sourceKind: StructuredImportSourceKind;
@@ -203,7 +204,7 @@ export function validateStructuredImport(
     return { sourceKind: options.sourceKind, rows: [], issues, hasBlockingIssues: true };
   }
 
-  const [header, ...dataRows] = options.rows;
+  const [header, ...dataRows] = adaptItalianBankStatement(options.rows);
   issues.push(...validateHeader(header));
   if (dataRows.length === 0) issues.push(createImportIssue('empty_file'));
 

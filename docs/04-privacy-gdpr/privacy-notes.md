@@ -103,8 +103,7 @@ The engineering processing record and privacy-owner approval checklist are maint
 Aura has implemented the M1 local reader, structural validation and template
 builders, the M2 review domain, and the M3 user-facing replacement of the
 Gemini-assisted generic CSV/XLSX workflow. The wizard accepts only files with
-fixed `date`, `description`, and `amount` columns and keeps matching, duplicate
-warnings and review state in memory.
+fixed `date`, `description`, and `amount` columns or the narrow Italian signed-EUR layout documented in the import specification, and keeps matching, duplicate warnings and review state in memory. The Italian layout adapter only reorders known fields and normalizes explicit Italian dates; it introduces no additional data fields, persistence, recipient or network operation.
 
 The planned processing touches transaction date, description, signed amount,
 derived income/expense type, selected category, and comparisons with the local

@@ -6,6 +6,10 @@ runtime implementation has started.**
 Delivery tracker:
 [`12-deterministic-transaction-import-progress-plan.md`](../00-discovery/12-deterministic-transaction-import-progress-plan.md).
 
+## December 2026 extension: Italian bank exports
+
+The approved narrow extension recognizes a first-row Italian three-column signed-EUR layout in CSV/XLSX. Date aliases: `Data`, `Data operazione`, `Data contabile`; description aliases: `Descrizione`, `Causale`, `Dettaglio movimento`; amount aliases: `Importo`, `Importo EUR`, `Importo (EUR)`, `Importo (€)`. Header matching ignores case and whitespace; columns may be reordered. All three must be present exactly once with no other columns. Italian dates may be DD/MM/YYYY or ISO; Excel date cells still follow the existing contract. The user must select EUR exports with negative expenses and positive income; no currency conversion or sign inference beyond the existing signed amount contract occurs. All other validation, row limits, source row numbers, formula and merge rejection, review and verified commit remain unchanged. The strict Aura template and legacy/archive routing remain intact. This bounded extension supersedes only the V1 exclusions for these specific aliases, ordering and date syntax. Arbitrary layouts, extra columns, separate debit/credit, PDFs, OCR, multi-file batches and named-bank compatibility remain unimplemented; synthetic evidence is not bank certification.
+
 ## Purpose
 
 Aura accepts a deliberately structured CSV or XLSX file, validates it entirely
