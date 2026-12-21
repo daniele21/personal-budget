@@ -21,6 +21,15 @@ async function expectNoOverflow(page: Page) {
   }, width)).toBe(true);
 }
 
+async function expectFooterAtBottom(page: Page) {
+  await expect.poll(() => page.locator('[data-entry-footer]').evaluate(element => {
+    const r = element.getBoundingClientRect();
+    const viewport = window.visualViewport;
+    const bottom = (viewport?.height ?? window.innerHeight) + (viewport?.offsetTop ?? 0);
+    return Math.abs(r.bottom - bottom) <= 3;
+  })).toBe(true);
+}
+
 async function prepare(page: Page, width: number, dark = false) {
   await page.setViewportSize({ width, height: 844 });
   await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: dark ? 'dark' : 'light' });
@@ -30,6 +39,7 @@ async function prepare(page: Page, width: number, dark = false) {
   await expect(page.locator('form[data-entry-density]')).toHaveAttribute('data-entry-density', 'normal');
   await expect(page.locator('form[data-entry-density]').locator('..')).toHaveCSS('opacity', '1');
   await expectNoOverflow(page);
+  await expectFooterAtBottom(page);
 }
 
 test.describe('Adaptive Quick Entry visual evidence (synthetic data)', () => {
@@ -64,12 +74,24 @@ test.describe('Adaptive Quick Entry visual evidence (synthetic data)', () => {
         await page.setViewportSize({ width, height: 420 });
         await expect(title).toBeFocused();
         await expect(page.locator('form[data-entry-density]')).toHaveAttribute('data-entry-density', 'focused');
+        await expectFooterAtBottom(page);
+        const suggestion = page.getByRole('button', { name: 'Supermarket weekly', exact: true });
+        await expect(suggestion).toBeInViewport({ ratio: 1 });
+        await expect(title).toBeInViewport({ ratio: 1 });
+        await expect(save).toBeInViewport({ ratio: 1 });
+        await expect.poll(() => suggestion.evaluate(element => {
+          const r = element.getBoundingClientRect();
+          const footer = document.querySelector('[data-entry-footer]')!.getBoundingClientRect();
+          const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return r.bottom <= footer.top && !!hit && element.contains(hit);
+        })).toBe(true);
         await capture(page, info, '05-short-viewport-simulated-keyboard-390');
-        await expect(title).toBeInViewport();
-        await expect(save).toBeInViewport();
         await expect(title).toHaveValue('Su');
+        await suggestion.click();
+        await expect(title).toHaveValue('Supermarket weekly');
         await page.setViewportSize({ width, height: 844 });
         await title.press('Enter');
+        await expectFooterAtBottom(page);
         await expect(page.locator('form[data-entry-density]')).toHaveAttribute('data-entry-density', 'normal');
         await expect(amount).toHaveAccessibleName(/24\.50/);
         await expect(extra).toHaveAttribute('aria-pressed', 'true');
@@ -79,6 +101,15 @@ test.describe('Adaptive Quick Entry visual evidence (synthetic data)', () => {
       }
     });
   }
+
+  test('keeps the normal form and action within 320px', async ({ page }, info) => {
+    await prepare(page, 320);
+    await expect(page.getByRole('button', { name: 'Save expense' })).toBeInViewport({ ratio: 1 });
+    await page.getByRole('button', { name: 'Income', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Mark as refund' })).toBeVisible();
+    await expectNoOverflow(page);
+    await capture(page, info, '11-income-320');
+  });
 
   test('captures dark mode and both income treatment choices at 390px', async ({ page }, info) => {
     await prepare(page, 390, true);
@@ -105,7 +136,7 @@ test.describe('Adaptive Quick Entry visual evidence (synthetic data)', () => {
     await expect(review.getByRole('group', { name: 'Transaction type, detected payments are expenses' })).toHaveAttribute('aria-disabled', 'true');
     await expect(review.locator('form[data-entry-density]').locator('..')).toHaveCSS('opacity', '1');
     await capture(page, info, '09-detected-payment-top-390');
-    await review.getByRole('button', { name: 'Save transaction' }).scrollIntoViewIfNeeded();
+    await review.locator('[data-entry-scroll]').evaluate(element => { element.scrollTop = element.scrollHeight; });
     await capture(page, info, '10-detected-payment-save-390');
     await review.getByRole('button', { name: 'Close detected transaction review' }).click();
     await expect(review).toBeHidden();

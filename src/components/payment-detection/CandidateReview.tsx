@@ -120,9 +120,9 @@ export function CandidateReview() {
       role="dialog"
       aria-modal="true"
       aria-labelledby="detected-transaction-review-title"
-      className="fixed inset-0 z-[175] overflow-y-auto overscroll-contain bg-surface"
+      className="fixed inset-0 z-[175] overflow-y-auto overscroll-contain bg-surface-container-lowest"
     >
-      <header className="sticky top-0 z-30 border-b border-outline-variant/15 bg-surface/95 px-4 py-3 backdrop-blur-md">
+      <header className="sticky top-0 z-30 border-b border-outline-variant/15 bg-surface-container-lowest px-4 py-3">
         <div className="mx-auto flex max-w-md items-start justify-between gap-4">
           <div className="min-w-0">
             <p className="text-micro font-bold uppercase tracking-wide text-primary">
@@ -182,7 +182,6 @@ export function CandidateReview() {
           initialMoreOptionsOpen
           allowNotesAndReceipt={false}
           busy={busy}
-          stickyBottomClassName="bottom-0"
           context={(
             <div className="space-y-3">
               {duplicateWarningApplies && (
