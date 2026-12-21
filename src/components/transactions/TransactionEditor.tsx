@@ -222,6 +222,7 @@ export function TransactionEditor({
                 <input
                   disabled={busy}
                   id="transaction-date"
+                  aria-label="Date"
                   required
                   type="date"
                   aria-invalid={Boolean(errors.date)}
@@ -269,6 +270,7 @@ export function TransactionEditor({
                 ref={titleInputRef}
                 disabled={busy}
                 id="transaction-title"
+                aria-label="Transaction title"
                 required
                 enterKeyHint="done"
                 aria-invalid={Boolean(errors.title)}

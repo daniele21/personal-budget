@@ -231,3 +231,7 @@ Acceptance: manual create/edit, detected review, date and treatment changes,
 keypad confirm/cancel, keyboard focus and draft retention, dark/light and
 320–430px layouts. Real Samsung/Gboard keyboard, TalkBack and physical-device
 layout remain release evidence; no physical evidence claimed at implementation.
+
+### Quick Entry visual evidence
+
+The Chromium E2E suite captures synthetic screenshots at 360, 390 and 430 CSS px (empty, filled, existing keypad and Extra), plus a resized 390×420 viewport with title focus, expanded options, dark mode and detected-payment review. These are actual rendered app screenshots, not visual baselines or physical keyboard recordings. PNG attachments are retained by the existing browser shard artifacts (seven days) and HTML report. Verify labels, focus, selected states and horizontal overflow; review the images before approving the visual design. The short viewport simulates available content area only. Actual Android IME, safe area and TalkBack still require physical-device evidence.

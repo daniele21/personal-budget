@@ -1,0 +1,113 @@
+import { expect, test, type Page, type TestInfo } from '@playwright/test';
+import { seedImportWorkspace, syntheticTransaction } from './support/transactionImport';
+
+const fixture = [
+  syntheticTransaction('quick-entry-groceries', { title: 'Supermarket weekly', category: 'Groceries' }),
+  syntheticTransaction('quick-entry-travel', { title: 'Train ticket', category: 'Travel' }),
+  syntheticTransaction('quick-entry-food', { title: 'Lunch', category: 'Food' }),
+];
+
+async function capture(page: Page, info: TestInfo, name: string) {
+  const path = info.outputPath(name + '.png');
+  await page.screenshot({ path, animations: 'disabled', fullPage: false, scale: 'css' });
+  await info.attach(name, { path, contentType: 'image/png' });
+}
+
+async function expectNoOverflow(page: Page) {
+  const width = page.viewportSize()!.width;
+  await expect.poll(() => page.evaluate(expected => {
+    const root = document.documentElement;
+    return window.innerWidth <= expected + 1 && root.scrollWidth <= root.clientWidth + 1;
+  }, width)).toBe(true);
+}
+
+async function prepare(page: Page, width: number, dark = false) {
+  await page.setViewportSize({ width, height: 844 });
+  await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: dark ? 'dark' : 'light' });
+  await seedImportWorkspace(page, fixture, dark);
+  await page.goto('/add');
+  await expect(page.getByRole('textbox', { name: 'Transaction title' })).toBeVisible();
+  await expect(page.locator('form[data-entry-density]')).toHaveAttribute('data-entry-density', 'normal');
+  await expect(page.locator('form[data-entry-density]').locator('..')).toHaveCSS('opacity', '1');
+  await expectNoOverflow(page);
+}
+
+test.describe('Adaptive Quick Entry visual evidence (synthetic data)', () => {
+  for (const width of [360, 390, 430]) {
+    test(`captures real rendered entry at ${width}px`, async ({ page }, info) => {
+      await prepare(page, width);
+      await capture(page, info, `01-empty-${width}`);
+      const amount = page.getByRole('button', { name: /Edit amount, currently/ });
+      await amount.click();
+      const keypad = page.getByRole('dialog', { name: 'Enter amount' });
+      await expect(keypad).toBeVisible();
+      for (const key of ['2', '4', 'Decimal point', '5', '0']) {
+        await keypad.getByRole('button', { name: key, exact: true }).click();
+      }
+      await capture(page, info, `02-keypad-${width}`);
+      await keypad.getByRole('button', { name: 'Confirm Amount' }).click();
+      await expect(amount).toHaveAccessibleName(/24\.50/);
+      const title = page.getByRole('textbox', { name: 'Transaction title' });
+      await title.fill('Supermarket');
+      await title.press('Enter');
+      await page.getByRole('button', { name: 'Groceries', exact: true }).click();
+      await expect(page.getByRole('button', { name: /Category: Groceries/ })).toBeVisible();
+      await capture(page, info, `03-ready-${width}`);
+      const extra = page.getByRole('button', { name: 'Mark as extra' });
+      await extra.click();
+      await expect(extra).toHaveAttribute('aria-pressed', 'true');
+      await capture(page, info, `04-extra-${width}`);
+      await expectNoOverflow(page);
+      if (width === 390) {
+        const save = page.getByRole('button', { name: 'Save expense' });
+        await title.fill('Su');
+        await page.setViewportSize({ width, height: 420 });
+        await expect(title).toBeFocused();
+        await expect(page.locator('form[data-entry-density]')).toHaveAttribute('data-entry-density', 'focused');
+        await capture(page, info, '05-short-viewport-simulated-keyboard-390');
+        await expect(title).toBeInViewport();
+        await expect(save).toBeInViewport();
+        await expect(title).toHaveValue('Su');
+        await page.setViewportSize({ width, height: 844 });
+        await title.press('Enter');
+        await expect(page.locator('form[data-entry-density]')).toHaveAttribute('data-entry-density', 'normal');
+        await expect(amount).toHaveAccessibleName(/24\.50/);
+        await expect(extra).toHaveAttribute('aria-pressed', 'true');
+        await page.getByRole('button', { name: /More options/ }).click();
+        await expect(page.getByLabel('Payment method')).toBeVisible();
+        await capture(page, info, '06-more-options-390');
+      }
+    });
+  }
+
+  test('captures dark mode and both income treatment choices at 390px', async ({ page }, info) => {
+    await prepare(page, 390, true);
+    await expect(page.locator('html')).toHaveClass(/dark/);
+    await capture(page, info, '07-dark-expense-390');
+    await page.getByRole('button', { name: 'Income', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Mark as extra' })).toBeVisible();
+    const refund = page.getByRole('button', { name: 'Mark as refund' });
+    await refund.click();
+    await expect(refund).toHaveAttribute('aria-pressed', 'true');
+    await expectNoOverflow(page);
+    await capture(page, info, '08-dark-income-refund-390');
+  });
+
+  test('captures detected payment review with synthetic runtime at 390px', async ({ page }, info) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await seedImportWorkspace(page, fixture);
+    await page.goto('/payment-detection');
+    await page.getByRole('button', { name: /Review Supermercato Verde for/ }).click();
+    const review = page.getByRole('dialog', { name: 'Add transaction' });
+    await expect(review).toBeVisible();
+    await expect(review.getByRole('textbox', { name: 'Transaction title' })).toHaveValue('Supermercato Verde');
+    await expect(review.getByRole('group', { name: 'Transaction type, detected payments are expenses' })).toHaveAttribute('aria-disabled', 'true');
+    await expect(review.locator('form[data-entry-density]').locator('..')).toHaveCSS('opacity', '1');
+    await capture(page, info, '09-detected-payment-top-390');
+    await review.getByRole('button', { name: 'Save transaction' }).scrollIntoViewIfNeeded();
+    await capture(page, info, '10-detected-payment-save-390');
+    await review.getByRole('button', { name: 'Close detected transaction review' }).click();
+    await expect(review).toBeHidden();
+  });
+});
