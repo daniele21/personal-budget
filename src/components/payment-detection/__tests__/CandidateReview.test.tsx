@@ -89,19 +89,25 @@ describe('CandidateReview', () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByText('Detected from a notification')).toBeInTheDocument();
+    expect(screen.getByText(/Detected · Aura controlled test source/)).toBeInTheDocument();
+    const info = screen.getByRole('button', { name: 'Review the detected details' });
+    expect(info).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByText(/without notification text, card data/i)).not.toBeVisible();
+    await user.click(info);
+    expect(info).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByRole('dialog', { name: 'Add transaction' })).toBeInTheDocument();
     expect(screen.getByText(/Aura controlled test source/)).toBeInTheDocument();
     expect(screen.queryByText(/^Confidence/i)).not.toBeInTheDocument();
-    expect(screen.getByText(/without notification text, card data/i)).toBeInTheDocument();
+    expect(screen.getByText(/without notification text, card data/i)).toBeVisible();
+    await user.click(info);
     expect(screen.getByRole('region', { name: 'Expense amount entry' })).toBeInTheDocument();
-    expect(screen.getByRole('group', {
-      name: 'Transaction type, detected payments are expenses',
-    })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.queryByRole('button', { name: 'Income', exact: true })).not.toBeInTheDocument();
+    expect(screen.getByText('Expense', { exact: true })).toBeVisible();
+    expect(screen.getByRole('button', { name: /More options/ })).toHaveAttribute('aria-expanded', 'false');
     expect(screen.getByRole('button', {
       name: 'Category: not selected. Choose category. Required',
     })).toBeInTheDocument();
-    expect(screen.getByText(/Aura can suggest it next time/i)).toBeInTheDocument();
+    expect(screen.getByText('Required')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', {
       name: 'Edit amount, currently €12.34',
@@ -125,6 +131,7 @@ describe('CandidateReview', () => {
     expect(screen.getByRole('dialog', { name: 'Category' }).parentElement)
       .toHaveClass('z-[190]');
     await user.click(screen.getByRole('option', { name: 'Dining' }));
+    await user.click(screen.getByRole('button', { name: /More options/ }));
     await user.selectOptions(screen.getByLabelText('Payment method'), 'Credit Card');
     await user.click(screen.getByRole('button', { name: 'Mark as extra' }));
     await user.click(screen.getByRole('button', { name: 'Save transaction' }));
@@ -162,7 +169,7 @@ describe('CandidateReview', () => {
       name: 'Category: Groceries. Choose category',
     })).toBeInTheDocument();
     expect(screen.getByText(
-      'Suggested from 1 previous transaction with this merchant. You can change it before saving.',
+      'Suggested from 1 previous transaction with this merchant.',
     )).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Save transaction' }));

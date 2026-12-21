@@ -1,6 +1,6 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AlertTriangle, BellRing, ShieldCheck, Trash2, X } from 'lucide-react';
+import { AlertTriangle, BellRing, ChevronDown, Info, Trash2, X } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import {
   candidateToReviewForm,
@@ -32,6 +32,8 @@ export function CandidateReview() {
   const [errors, setErrors] = useState<PaymentCandidateReviewErrors>({});
   const [duplicateConfirmationOpen, setDuplicateConfirmationOpen] = useState(false);
   const dialogRef = useRef<HTMLDivElement>(null);
+  const [infoOpen, setInfoOpen] = useState(false);
+  const infoId = useId();
   const categorySuggestion = useMemo(
     () => selectedCandidate
       ? suggestPaymentCategory(selectedCandidate, transactions, categories)
@@ -48,6 +50,10 @@ export function CandidateReview() {
     closeReview();
   };
   useFocusTrap(dialogRef, Boolean(selectedCandidate), closeReviewFromEscape);
+
+  useEffect(() => {
+    setInfoOpen(false);
+  }, [selectedCandidate?.id]);
 
   useEffect(() => {
     if (!selectedCandidate) {
@@ -107,12 +113,8 @@ export function CandidateReview() {
   if (!selectedCandidate || !form) return null;
   const busy = busyCandidateId === selectedCandidate.id;
   const categoryHint = categorySuggestion && form.category === categorySuggestion.category
-    ? `Suggested from ${categorySuggestion.matchingTransactions} previous ${categorySuggestion.matchingTransactions === 1 ? 'transaction' : 'transactions'} with this merchant. You can change it before saving.`
-    : !form.category
-      ? selectedCandidate.merchant
-        ? 'Choose a category. Aura can suggest it next time when this merchant has a consistent local history.'
-        : 'Choose a category before saving.'
-      : undefined;
+    ? `Suggested from ${categorySuggestion.matchingTransactions} previous ${categorySuggestion.matchingTransactions === 1 ? 'transaction' : 'transactions'} with this merchant.`
+    : undefined;
 
   const review = (
     <div
@@ -122,26 +124,24 @@ export function CandidateReview() {
       aria-labelledby="detected-transaction-review-title"
       className="fixed inset-0 z-[175] overflow-y-auto overscroll-contain bg-surface-container-lowest"
     >
-      <header className="sticky top-0 z-30 border-b border-outline-variant/15 bg-surface-container-lowest px-4 py-3">
+      <header className="sticky top-0 z-30 border-b border-outline-variant/15 bg-surface-container-lowest px-4 py-2">
         <div className="mx-auto flex max-w-md items-start justify-between gap-4">
           <div className="min-w-0">
-            <p className="text-micro font-bold uppercase tracking-wide text-primary">
-              Detected from a notification
-            </p>
             <h2
               id="detected-transaction-review-title"
-              className="font-headline text-xl font-extrabold text-on-surface"
+              className="font-headline text-lg font-bold text-on-surface"
             >
               Add transaction
             </h2>
-            <p className="mt-0.5 truncate text-xs text-on-surface-variant">
-              Source: {selectedCandidate.sourceApp.displayName}
+            <p className="mt-0.5 flex items-center gap-1.5 text-xs text-on-surface-variant">
+              <BellRing aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-primary" />
+              <span className="min-w-0 break-words">Detected · {selectedCandidate.sourceApp.displayName}</span>
             </p>
           </div>
           <button
             type="button"
             onClick={closeReview}
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+            className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
             aria-label="Close detected transaction review"
           >
             <X className="h-5 w-5" aria-hidden="true" />
@@ -149,7 +149,7 @@ export function CandidateReview() {
         </div>
       </header>
 
-      <main className="px-4 pt-4">
+      <main className="px-3 pt-1">
         <TransactionEditor
           preferenceUserId={user?.id}
           preferenceSection="entry.detected.more-options"
@@ -158,6 +158,7 @@ export function CandidateReview() {
           type="expense"
           setType={() => undefined}
           typeLocked
+          presentation="detected"
           category={form.category}
           setCategory={(value) => update('category', value)}
           title={form.title}
@@ -181,11 +182,10 @@ export function CandidateReview() {
           clearError={(field) => {
             setErrors((current) => ({ ...current, [field]: undefined }));
           }}
-          initialMoreOptionsOpen
           allowNotesAndReceipt={false}
           busy={busy}
           context={(
-            <div className="space-y-3">
+            <div className="mb-2 space-y-2">
               {duplicateWarningApplies && (
                 <div
                   className="flex items-start gap-3 rounded-2xl border border-tertiary/25 bg-tertiary/8 p-3.5"
@@ -217,30 +217,24 @@ export function CandidateReview() {
                   </div>
                 </div>
               )}
-              <div className="flex items-start gap-3 rounded-2xl border border-primary/15 bg-primary/8 p-3.5">
-                <BellRing className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-                <div className="min-w-0">
-                  <p className="text-xs font-bold text-on-surface">
-                    Check the prefilled details
-                  </p>
-                  <p className="mt-0.5 text-xs leading-relaxed text-on-surface-variant">
-                    Aura detected these values locally. Saving creates a normal
-                    transaction without notification text, card data, or a
-                    confidence score.
-                  </p>
-                </div>
+              <div className="text-xs text-on-surface-variant">
+                <button type="button" aria-expanded={infoOpen} aria-controls={infoId}
+                  onClick={() => setInfoOpen(open => !open)}
+                  className="flex min-h-12 w-full items-center gap-2 rounded-lg px-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40">
+                  <Info aria-hidden="true" className="h-4 w-4 shrink-0 text-primary" />
+                  <span className="flex-1">Review the detected details</span>
+                  <ChevronDown aria-hidden="true" className={`h-4 w-4 shrink-0 ${infoOpen ? 'rotate-180' : ''}`} />
+                </button>
+                <p id={infoId} hidden={!infoOpen} className="px-1 pb-2 leading-relaxed">
+                  Detected from a notification and processed locally. Saving creates a normal
+                  transaction without notification text, card data, or a confidence score.
+                  The pending candidate is removed only after Aura verifies the saved transaction.
+                </p>
               </div>
             </div>
           )}
           secondaryAction={(
-            <div className="space-y-3">
-              <div className="flex items-start gap-3 rounded-2xl border border-secondary/20 bg-secondary/5 p-3">
-                <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-secondary" aria-hidden="true" />
-                <p className="text-xs leading-relaxed text-on-surface-variant">
-                  The pending candidate is removed only after Aura verifies the
-                  saved transaction.
-                </p>
-              </div>
+            <div className="mt-2">
               <button
                 type="button"
                 disabled={busy}
@@ -249,10 +243,10 @@ export function CandidateReview() {
                     .then(() => toast('Payment ignored.', 'success'))
                     .catch(() => toast('The payment could not be ignored.', 'error'));
                 }}
-                className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl text-sm font-bold text-tertiary transition-colors hover:bg-tertiary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tertiary/30 disabled:opacity-50"
+                className="flex min-h-12 w-full items-center justify-center gap-2 rounded-lg text-xs font-medium text-tertiary transition-colors hover:bg-tertiary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-tertiary/30 disabled:opacity-50"
               >
                 <Trash2 className="h-4 w-4" aria-hidden="true" />
-                Ignore without creating a transaction
+                Ignore detected payment
               </button>
             </div>
           )}

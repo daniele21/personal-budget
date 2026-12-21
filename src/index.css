@@ -679,3 +679,11 @@
   --color-surface-container-high: var(--color-inverse-surface);
   --color-outline-variant: var(--color-inverse-on-surface-variant);
 }
+
+/* Detected review: one calm amount surface, no inverse palette or nested cards. */
+.aura-detected-amount {
+  background: color-mix(in srgb, var(--color-surface-container-high) 94%, var(--color-accent-cyan));
+}
+.aura-detected-amount .text-on-surface-variant {
+  color: color-mix(in srgb, var(--color-on-surface-variant) 72%, var(--color-on-surface));
+}
