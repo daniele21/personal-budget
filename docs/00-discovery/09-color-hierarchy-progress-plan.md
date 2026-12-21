@@ -205,3 +205,29 @@ Tasks:
 ## Definition Of Done
 
 The initiative is complete when every milestone task is checked, automated gates pass, visual and accessibility checks pass, documentation describes the implemented behavior, and the navigation files remain unchanged.
+
+
+## Superseding decision — Adaptive Quick Entry (2026-12-21)
+
+The earlier unchanged-navigation constraint is superseded **only** on manual add
+and edit routes. Their dedicated back/title header and save action replace
+global navigation while composing; other routes retain the original shell.
+Detected-payment review retains its own header and safety context.
+
+- Keep the existing NumericKeypadModal and its confirmation behavior unchanged.
+- Place the editable date and Extra/Refund controls beside the amount; retain
+  explicit treatment states, help, recurring locks, and independent validation.
+- Use neutral surfaces, a required title with a persistent accessible label,
+  category shortcuts, and a collapsed advanced summary reflecting actual values.
+- Compact the amount and hide redundant recent-category shortcuts while the
+  title is focused in a constrained viewport. Keep the primary category picker,
+  title suggestions, validation, and all draft state available. Account for
+  visual viewport occlusion when positioning the sticky save action.
+- Do not infer or overwrite category, amount, payment method, or reporting class.
+- Keep detected-payment duplicate safeguards, required category, locked type,
+  native verified save and receipt/notes restrictions.
+
+Acceptance: manual create/edit, detected review, date and treatment changes,
+keypad confirm/cancel, keyboard focus and draft retention, dark/light and
+320–430px layouts. Real Samsung/Gboard keyboard, TalkBack and physical-device
+layout remain release evidence; no physical evidence claimed at implementation.

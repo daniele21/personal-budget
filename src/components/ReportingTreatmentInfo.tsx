@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Info } from 'lucide-react';
 import { BottomSheet } from './ui';
 
-export function ReportingTreatmentInfo() {
+export function ReportingTreatmentInfo({ compact = false }: { compact?: boolean }) {
   const [isOpen, setIsOpen] = useState(false);
 
   return (
@@ -11,7 +11,7 @@ export function ReportingTreatmentInfo() {
         type="button"
         onClick={() => setIsOpen(true)}
         aria-label="Explain Extra and Refund"
-        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+        className={`flex shrink-0 items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-surface-container-high focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 ${compact ? 'h-12 w-12' : 'h-8 w-8'}`}
       >
         <Info className="h-4 w-4" />
       </button>

@@ -1,6 +1,6 @@
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { AddTransaction } from '../AddTransaction';
@@ -85,14 +85,64 @@ describe('AddTransaction progressive disclosure', () => {
 
     const titleInput = screen.getByRole('textbox', { name: 'Transaction title' });
     expect(titleInput).toHaveAttribute('placeholder', 'e.g. Weekly groceries');
-    expect(screen.getByText('Required')).toBeInTheDocument();
-    expect(screen.getByText('Briefly describe this transaction')).toBeInTheDocument();
+    expect(titleInput).toBeRequired();
+    expect(titleInput).toHaveAccessibleName('Transaction title');
 
     await user.click(screen.getByRole('button', { name: 'Save expense' }));
 
     expect(titleInput).toHaveFocus();
     expect(titleInput).toHaveAttribute('aria-invalid', 'true');
     expect(screen.getByRole('alert')).toHaveTextContent('Enter a title to describe this transaction.');
+  });
+
+  it('keeps date and treatment beside the amount and preserves the numeric modal', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const entry = screen.getByRole('region', { name: 'Expense amount entry' });
+    const extra = within(entry).getByRole('button', { name: 'Mark as extra' });
+    await user.click(extra);
+    expect(extra).toHaveAttribute('aria-pressed', 'true');
+    await user.click(within(entry).getByRole('button', { name: /Edit amount/ }));
+    const keypad = screen.getByRole('dialog', { name: 'Enter amount' });
+    await user.click(within(keypad).getByRole('button', { name: '2' }));
+    await user.click(within(keypad).getByRole('button', { name: 'Confirm Amount' }));
+    expect(within(entry).getByRole('button', { name: /Edit amount, currently.*2/ })).toBeInTheDocument();
+    expect(extra).toHaveAttribute('aria-pressed', 'true');
+    const date = within(entry).getByLabelText('Date');
+    fireEvent.change(date, { target: { value: '2026-11-15' } });
+    expect(date).toHaveValue('2026-11-15');
+    await user.click(within(entry).getByRole('button', { name: /Edit amount/ }));
+    await user.click(screen.getByRole('button', { name: 'Close keypad' }));
+    expect(within(entry).getByRole('button', { name: /Edit amount, currently.*2/ })).toBeInTheDocument();
+    expect(date).toHaveValue('2026-11-15');
+    await user.click(extra);
+    expect(extra).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('compacts the focused title on a short viewport without losing draft or primary controls', async () => {
+    const user = userEvent.setup();
+    const height = Object.getOwnPropertyDescriptor(window, 'innerHeight');
+    const resize = (value: number) => {
+      Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value });
+      act(() => window.dispatchEvent(new Event('resize')));
+    };
+    resize(800);
+    try {
+      renderPage();
+      const title = screen.getByRole('textbox', { name: 'Transaction title' });
+      await user.type(title, 'Lunch');
+      // jsdom does not expose a software keyboard; simulate the resized layout.
+      resize(400);
+      expect(title.closest('form')).toHaveAttribute('data-entry-density', 'focused');
+      expect(title).toHaveFocus();
+      expect(screen.getByRole('button', { name: /Category: Food/i })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Save expense' })).toBeInTheDocument();
+      resize(800);
+      expect(title.closest('form')).toHaveAttribute('data-entry-density', 'normal');
+      expect(title).toHaveValue('Lunch');
+    } finally {
+      if (height) Object.defineProperty(window, 'innerHeight', height);
+    }
   });
 
   it('keeps the form when verified saving fails', async () => {

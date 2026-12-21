@@ -85,7 +85,7 @@ const ALL_TOUR_STEPS: TourStep[] = [
     route: '/add',
     section: 'Add transaction',
     title: 'Type and amount',
-    description: 'Choose Expense or Income, then tap the amount to use the numeric keypad.',
+    description: 'Choose Expense or Income, tap the amount to use the numeric keypad, and change the date beside it if needed.',
     placement: 'bottom',
   },
   {
@@ -94,7 +94,7 @@ const ALL_TOUR_STEPS: TourStep[] = [
     route: '/add',
     section: 'Add transaction',
     title: 'Essential details',
-    description: 'Give the transaction a clear title, choose its category, and set the effective date.',
+    description: 'Give the transaction a clear title and choose its category.',
     placement: 'auto',
   },
   {

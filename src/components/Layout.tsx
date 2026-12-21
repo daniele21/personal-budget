@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { AnimatePresence } from 'motion/react';
+import { useLocation } from 'react-router-dom';
 import { TopBar } from './TopBar';
 import { BottomNav } from './BottomNav';
 import { GuidedTour } from './GuidedTour';
@@ -25,6 +26,8 @@ export const Layout = ({ children, title }: LayoutProps) => {
   useSwipeNavigation();
 
   const tour = useGuidedTour();
+  const { pathname } = useLocation();
+  const transactionEntry = pathname === '/add' || pathname.startsWith('/edit/');
 
   // Guided help is user-initiated; first-run setup owns initial education.
   useEffect(() => {
@@ -59,14 +62,14 @@ export const Layout = ({ children, title }: LayoutProps) => {
       <a href="#main-content" className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-[200] focus:bg-primary focus:text-on-primary focus:px-4 focus:py-2 focus:rounded-xl focus:font-bold focus:text-sm">
         Skip to content
       </a>
-      <TopBar title={title} />
+      <TopBar title={title} focusedEntry={transactionEntry} />
       <main id="main-content" className="mx-auto max-w-md px-4 pt-16 sm:max-w-xl sm:px-5 md:max-w-2xl">
-        <PaymentCandidateInboxBanner />
+        {!transactionEntry && <PaymentCandidateInboxBanner />}
         <AnimatePresence mode="wait">
           {children}
         </AnimatePresence>
       </main>
-      <BottomNav />
+      {!transactionEntry && <BottomNav />}
       <GuidedTour
         isActive={tour.isActive}
         isTransitioning={tour.isTransitioning}
