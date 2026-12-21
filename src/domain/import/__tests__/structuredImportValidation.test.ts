@@ -140,3 +140,56 @@ describe('structuredImportValidation', () => {
     ]));
   });
 });
+
+describe('Italian bank statement layout', () => {
+  it('maps reordered Italian headers and dates without losing source row identity or cents', () => {
+    const result = validate([
+      { rowNumber: 1, cells: [' Causale ', 'Importo (EUR)', 'Data contabile'] },
+      { rowNumber: 4, cells: ['Synthetic shop', '-42,70', '01/08/2026'] },
+      { rowNumber: 5, cells: ['Synthetic income', '+1500,00', '02/08/2026'] },
+    ], ';');
+    expect(result.hasBlockingIssues).toBe(false);
+    expect(result.rows).toEqual([
+      { sourceRowNumber: 4, date: '2026-08-01', description: 'Synthetic shop', signedAmountMinor: -4270, issues: [] },
+      { sourceRowNumber: 5, date: '2026-08-02', description: 'Synthetic income', signedAmountMinor: 150000, issues: [] },
+    ]);
+  });
+
+  it('supports Excel date cells and rejects formulas and merged cells after reordering', () => {
+    const result = validateStructuredImport({
+      sourceKind: 'structured-xlsx',
+      today: TODAY,
+      rows: [
+        { rowNumber: 1, cells: ['Importo', 'Descrizione', 'Data operazione'] },
+        { rowNumber: 2, cells: [-10, 'Synthetic', new Date('2026-08-01T00:00:00Z')] },
+        { rowNumber: 3, cells: [{ kind: 'formula' }, 'Synthetic', '01/08/2026'], mergedColumns: ['description'] },
+      ],
+    });
+    expect(result.rows[0]?.signedAmountMinor).toBe(-1000);
+    expect(result.rows[1]?.issues).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'formula_cell_not_supported', column: 'amount' }),
+      expect.objectContaining({ code: 'merged_cell_not_supported', column: 'description' }),
+    ]));
+    expect(result.hasBlockingIssues).toBe(true);
+  });
+
+  it('rejects unknown currency, competing dates, extra columns and malformed rows', () => {
+    for (const cells of [
+      ['Data', 'Causale', 'Importo USD'],
+      ['Data', 'Data contabile', 'Importo'],
+      ['Data', 'Causale', 'Importo', 'Valuta'],
+      ['description', 'date', 'amount'],
+    ]) {
+      expect(validate([{ rowNumber: 1, cells }, { rowNumber: 2, cells: ['01/08/2026', 'Synthetic', '-10'] }]).hasBlockingIssues).toBe(true);
+    }
+    const result = validate([
+      { rowNumber: 1, cells: ['Data', 'Causale', 'Importo'] },
+      { rowNumber: 2, cells: ['31/02/2026', 'Synthetic', '-10'] },
+      { rowNumber: 3, cells: ['01/08/2026', 'Synthetic', '-10', 'extra'] },
+    ]);
+    expect(result.issues).toEqual(expect.arrayContaining([
+      expect.objectContaining({ code: 'date_invalid', rowNumber: 2 }),
+      expect.objectContaining({ code: 'row_column_count', rowNumber: 3 }),
+    ]));
+  });
+});

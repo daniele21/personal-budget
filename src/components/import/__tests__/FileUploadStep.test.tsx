@@ -16,6 +16,7 @@ describe('FileUploadStep', () => {
 
     expect(screen.getByText('Processed only on this device')).toBeInTheDocument();
     expect(screen.getByText(/fixed columns/)).toBeInTheDocument();
+    expect(screen.getByText(/Use EUR only/)).toBeInTheDocument();
     expect(screen.queryByText(/Gemini|Google|AI/i)).not.toBeInTheDocument();
 
     const file = new File(['date,description,amount'], 'transactions.csv', { type: 'text/csv' });

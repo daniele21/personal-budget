@@ -47,6 +47,27 @@ test.describe('deterministic transaction import M6 quality', () => {
     );
   });
 
+  test('imports an Italian bank CSV through explicit review @cross-browser', async ({ page }) => {
+    await page.goto('/history?import=1');
+    const wizard = page.getByRole('dialog', { name: 'Import transactions' });
+    await wizard.getByLabel('Choose transaction file').setInputFiles({
+      name: 'synthetic-bank.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from('Causale;Importo (EUR);Data contabile\nSynthetic market;-42,70;13/08/2026\nSynthetic salary;1500,00;14/08/2026'),
+    });
+    await wizard.getByRole('button', { name: 'Validate file' }).click();
+    await expect(wizard.getByText('Categorize and review')).toBeVisible();
+    expect(await page.evaluate(() => localStorage.getItem('aura_transactions'))).toBe('[]');
+    await wizard.getByRole('button', { name: 'Review 2 transactions' }).click();
+    await wizard.getByRole('button', { name: 'Import with 2 Uncategorized' }).click();
+    await expect(wizard.getByText('Import complete')).toBeVisible();
+    const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('aura_transactions') ?? '[]'));
+    expect(stored).toEqual(expect.arrayContaining([
+      expect.objectContaining({ title: 'Synthetic market', amount: 42.7, type: 'expense' }),
+      expect.objectContaining({ title: 'Synthetic salary', amount: 1500, type: 'income' }),
+    ]));
+  });
+
   test('keeps the wizard accessible, theme-safe, keyboard-contained, and free of horizontal overflow @cross-browser @mobile', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     for (const width of [320, 360, 390, 430]) {

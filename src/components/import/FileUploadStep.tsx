@@ -59,7 +59,7 @@ export function FileUploadStep({
         </div>
         <h3 className="font-headline text-lg font-bold text-on-surface">Import transactions</h3>
         <p className="mx-auto max-w-sm text-sm text-on-surface-variant">
-          Use the fixed columns <strong>date</strong>, <strong>description</strong>, and <strong>amount</strong>.
+          Import a EUR bank export with Data, Causale and signed Importo columns, or use the fixed columns <strong>date</strong>, <strong>description</strong>, and <strong>amount</strong>.
         </p>
       </div>
 
@@ -68,7 +68,7 @@ export function FileUploadStep({
         <div>
           <p className="text-sm font-bold text-on-surface">Processed only on this device</p>
           <p className="mt-1 text-xs leading-relaxed text-on-surface">
-            Aura does not upload the file. CSV supports up to 10 MiB; XLSX supports up to 5 MiB and the first worksheet only.
+            Aura does not upload the file. Use EUR only, with negative expenses and positive income. CSV: up to 10 MiB; XLSX: up to 5 MiB, first worksheet only.
           </p>
         </div>
       </div>
