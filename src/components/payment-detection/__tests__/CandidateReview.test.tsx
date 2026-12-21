@@ -101,7 +101,7 @@ describe('CandidateReview', () => {
     expect(screen.getByText(/without notification text, card data/i)).toBeVisible();
     await user.click(info);
     expect(screen.getByRole('region', { name: 'Expense amount entry' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Income', exact: true })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Income$/ })).not.toBeInTheDocument();
     expect(screen.getByText('Expense', { exact: true })).toBeVisible();
     expect(screen.getByRole('button', { name: /More options/ })).toHaveAttribute('aria-expanded', 'false');
     expect(screen.getByRole('button', {
