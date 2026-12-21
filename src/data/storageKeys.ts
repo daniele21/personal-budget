@@ -27,6 +27,7 @@ export const STORAGE_KEYS = {
   notificationRecords: 'aura_notification_records',
   lastNotificationCheck: 'aura_last_notification_check',
   restoreInProgress: 'aura_restore_in_progress',
+  sectionPreferences: 'aura_section_preferences_v1',
   guidedTourComplete: 'aura_guided_tour_complete',
 } as const;
 

@@ -18,7 +18,7 @@ import { useToast } from '../Toast';
 
 export function CandidateReview() {
   const navigate = useNavigate();
-  const { categories, addCategory, transactions } = useApp();
+  const { user, categories, addCategory, transactions } = useApp();
   const {
     selectedCandidate,
     selectedCandidateDuplicateAssessment,
@@ -151,6 +151,8 @@ export function CandidateReview() {
 
       <main className="px-4 pt-4">
         <TransactionEditor
+          preferenceUserId={user?.id}
+          preferenceSection="entry.detected.more-options"
           amount={form.amount}
           setAmount={(value) => update('amount', value)}
           type="expense"

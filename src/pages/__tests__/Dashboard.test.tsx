@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { Dashboard } from '../Dashboard';
@@ -101,7 +101,7 @@ describe('Dashboard safe-to-spend lens', () => {
     ]);
 
     expect(screen.getByText('Income')).toBeInTheDocument();
-    expect(screen.getByText('€0.00')).toBeInTheDocument();
+    expect(screen.getByText('Income').closest('a')).toHaveTextContent('€0.00');
     expect(screen.getByText('€1,262.04')).toBeInTheDocument();
   });
 
@@ -116,7 +116,7 @@ describe('Dashboard safe-to-spend lens', () => {
     expect(screen.getByText('62% used · On track')).toBeInTheDocument();
   });
 
-  it('presents the period before the primary metric and keeps ordinary expenses neutral', () => {
+  it('presents the period before the primary metric and keeps ordinary expenses neutral', async () => {
     renderDashboard([transaction({ amount: 100 })]);
 
     const monthSnapshot = screen.getAllByText(new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' }))[0];
@@ -129,6 +129,7 @@ describe('Dashboard safe-to-spend lens', () => {
     expect(expenseAmount).toBeDefined();
     expect(expenseAmount).toHaveClass('text-on-surface');
     expect(expenseAmount).not.toHaveClass('text-tertiary');
+    await userEvent.click(screen.getByRole('button', { name: /Cash flow/ }));
     expect(screen.getByRole('img', { name: 'Cash flow trend for the selected month' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'View report' })).toHaveAttribute('href', '/reports');
   });
@@ -146,13 +147,14 @@ describe('Dashboard safe-to-spend lens', () => {
     expect(overBudgetAmount).toBeDefined();
   });
 
-  it('labels expense and net changes with their distinct meanings', () => {
+  it('labels expense and net changes with their distinct meanings', async () => {
     renderDashboard([transaction({ amount: 100 })], {
       expenseMomChange: 25,
       netMomChange: -50,
     });
 
     expect(screen.getByText('Spending is 25% lower than last month.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /Cash flow/ }));
     expect(screen.getByText('-50% vs previous month')).toBeInTheDocument();
   });
 
@@ -175,5 +177,31 @@ describe('Dashboard safe-to-spend lens', () => {
     expect(screen.getByText('Month closed')).toBeInTheDocument();
     expect(screen.queryByText(/day of remaining budget/)).not.toBeInTheDocument();
     expect(screen.queryByText(/days remaining/)).not.toBeInTheDocument();
+  });
+});
+
+describe('Home display preferences', () => {
+  it('keeps collapsed alerts visible and restores explicit choices on remount', async () => {
+    const user = userEvent.setup();
+    const account = { id: 'dashboard-preference-test' };
+    const fixtures = [transaction({ amount: 150 })];
+    const overrides = { user: account, budgets: [{ category: 'Food', limit: 100, spent: 0, currency: 'EUR' }] };
+    const first = renderDashboard(fixtures, overrides);
+    const alert = screen.getByRole('region', { name: 'Budgets to watch' });
+    const toggle = within(alert).getByRole('button');
+    expect(alert).toHaveClass('aura-card-tone-danger');
+    expect(toggle).toHaveTextContent('+€50.00');
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(toggle).toHaveTextContent('1 over budget');
+    expect(within(alert).queryByText('Food')).not.toBeInTheDocument();
+    first.unmount();
+    const second = renderDashboard(fixtures, overrides);
+    expect(screen.getByRole('button', { name: /Budgets to watch/ })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('button', { name: /Recent transactions/ })).toHaveAttribute('aria-expanded', 'true');
+    second.unmount();
+    renderDashboard(fixtures, { ...overrides, user: { id: 'dashboard-other-user' } });
+    expect(screen.getByRole('button', { name: /Budgets to watch/ })).toHaveAttribute('aria-expanded', 'true');
   });
 });

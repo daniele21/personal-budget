@@ -61,6 +61,21 @@ describe('AddTransaction progressive disclosure', () => {
     expect(screen.getByRole('button', { name: 'Add receipt' })).toBeInTheDocument();
   });
 
+  it('remembers explicit advanced option choices for the authenticated user', async () => {
+    const user = userEvent.setup();
+    mockUseApp.mockReturnValue({ ...mockUseApp(), user: { id: 'entry-preference-test' } });
+    const first = renderPage();
+    await user.click(screen.getByRole('button', { name: /More options/ }));
+    expect(screen.getByLabelText('Payment method')).toBeInTheDocument();
+    first.unmount();
+    const second = renderPage();
+    expect(screen.getByRole('button', { name: /More options/ })).toHaveAttribute('aria-expanded', 'true');
+    await user.click(screen.getByRole('button', { name: /More options/ }));
+    second.unmount();
+    renderPage();
+    expect(screen.getByRole('button', { name: /More options/ })).toHaveAttribute('aria-expanded', 'false');
+  });
+
   it('switches transaction type in place and keeps one clear primary action', async () => {
     const user = userEvent.setup();
     renderPage();

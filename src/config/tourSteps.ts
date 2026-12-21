@@ -55,7 +55,7 @@ const ALL_TOUR_STEPS: TourStep[] = [
     route: '/',
     section: 'Home',
     title: 'Cash-flow preview',
-    description: 'See how income, expenses, and net cash flow are evolving, then open the full report for deeper analysis.',
+    description: 'Expand this summary to see how income, expenses, and net cash flow are evolving, then open the full report for deeper analysis.',
     placement: 'auto',
   },
   {
@@ -64,7 +64,7 @@ const ALL_TOUR_STEPS: TourStep[] = [
     route: '/',
     section: 'Home',
     title: 'Recent transactions',
-    description: 'Review the latest activity. Tap a row for details, then use Edit to open the complete transaction form.',
+    description: 'Expand this summary to review the latest activity. Tap a row for details, then use Edit to open the complete transaction form.',
     placement: 'top',
   },
   {

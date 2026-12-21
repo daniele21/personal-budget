@@ -2,6 +2,10 @@ import React, { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'motion/react';
 import {
+  AlertTriangle,
+  CalendarDays,
+  ChartNoAxesColumn,
+  ReceiptText,
   ChevronLeft,
   ChevronRight,
   Info,
@@ -36,6 +40,8 @@ import { TransactionDetailSheet } from '../components/transactions/TransactionDe
 import { Transaction } from '../types';
 import { haptics } from '../utils/haptics';
 import { useToast } from '../components/Toast';
+import { DashboardSummarySection } from '../components/dashboard/DashboardSummarySection';
+import { weeklyAwareness } from '../domain/financialAwareness';
 import { getUpcomingExpenses } from '../domain/upcomingExpenses';
 import { ExtraTransactionBadge } from '../components/ExtraTransactionBadge';
 
@@ -43,6 +49,7 @@ import { ExtraTransactionBadge } from '../components/ExtraTransactionBadge';
 
 export const Dashboard = () => {
   const {
+    user,
     transactions,
     setTransactions,
     budgets,
@@ -113,8 +120,16 @@ export const Dashboard = () => {
     ? Math.floor(safeAmount * 100 / daysLeft) / 100 : null;
   const budgetsToWatch = analyzeBudgets(budgets, filterByAnalyticsLens(monthlyTransactions, lens))
     .filter((budget) => budget.status !== 'ok' && budget.limit > 0)
-    .sort((a, b) => b.percent - a.percent).slice(0, 3);
-  const upcoming = isCurrentMonth ? getUpcomingExpenses(recurring, transactions, today).slice(0, 3) : [];
+    .sort((a, b) => b.percent - a.percent);
+  const upcoming = isCurrentMonth ? getUpcomingExpenses(recurring, transactions, today) : [];
+  const overBudgetCount = budgetsToWatch.filter(budget => budget.spent > budget.limit).length;
+  const exceededCount = budgetsToWatch.filter(budget => budget.status === 'exceeded').length;
+  const overBudgetTotal = budgetsToWatch.reduce((sum, budget) => sum + Math.max(0, budget.spent - budget.limit), 0);
+  const upcomingTotal = upcoming.reduce((sum, item) => sum + item.amount, 0);
+  const weekly = isCurrentMonth ? weeklyAwareness(transactions, lens, today) : null;
+  const weeklyComparison = weekly?.change == null ? 'No comparable baseline' :
+    weekly.change === 0 ? 'Same as last week to date' :
+    `${Math.abs(weekly.change).toFixed(0)}% ${weekly.change > 0 ? 'more' : 'less'} vs last week to date`;
 
   // ── Month navigation ───────────────────────────────────────────────
   const handlePrevMonth = () => {
@@ -262,43 +277,58 @@ export const Dashboard = () => {
         </FocalSummaryCard>
       </Link>
 
-      {isHydrated && upcoming.length > 0 && (
-        <Card as="section" aria-label="Upcoming expenses" className="space-y-2 p-4">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="font-headline text-base font-semibold text-on-surface">Upcoming expenses this month</h3>
-            <Link to="/planning" className="flex min-h-12 shrink-0 items-center text-xs font-semibold text-primary">View plan</Link>
-          </div>
-          <p className="text-xs text-on-surface-variant">Scheduled recurring expenses, not yet recorded.</p>
-          {upcoming.map((item) => (
-            <div key={item.id} className="flex items-center justify-between gap-3 border-t border-outline-variant/20 pt-2">
-              <div className="min-w-0"><p className="break-words text-sm font-medium text-on-surface">{item.title}</p>
-                <p className="text-xs text-on-surface-variant">{new Date(item.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}</p></div>
-              <span className="shrink-0 text-sm font-semibold tabular-nums">{formatCurrency(item.amount)}</span>
-            </div>
-          ))}
-        </Card>
-      )}
       {isHydrated && isCurrentMonth && budgetsToWatch.length > 0 && (
-        <Card as="section" aria-label="Budgets to watch" className="space-y-2 p-4">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="font-headline text-base font-semibold text-on-surface">Budgets to watch</h3>
-            <Link to="/budgets" className="flex min-h-12 shrink-0 items-center text-xs font-semibold text-primary">View budgets</Link>
-          </div>
-          {budgetsToWatch.map((budget) => (
-            <div key={budget.category} className="flex items-center justify-between gap-3 border-t border-outline-variant/20 pt-2">
-              <p className="min-w-0 break-words text-sm font-medium text-on-surface">{budget.category}</p>
-              <div className="shrink-0 text-right">
-                <p className="text-sm font-semibold tabular-nums">{Math.round(budget.percent)}% used</p>
-                <p className="text-xs text-on-surface-variant">{budget.spent > budget.limit ? `${formatCurrency(budget.spent - budget.limit)} over` : `${formatCurrency(budget.remaining)} left`}</p>
+        <DashboardSummarySection userId={user?.id} section="home.budgets" title="Budgets to watch"
+          description={overBudgetCount > 0 ? `${overBudgetCount} over budget · ${budgetsToWatch.length} to watch` :
+            `${budgetsToWatch.length} at or near limit`}
+          summary={overBudgetCount > 0 ? `+${formatCurrency(overBudgetTotal)}` : undefined}
+          icon={<AlertTriangle className="h-5 w-5" />} tone={exceededCount > 0 ? 'danger' : 'warning'}
+          defaultOpen to="/budgets" linkLabel="View budgets">
+          {budgetsToWatch.slice(0, 3).map((budget) => (
+            <div key={budget.category} className="grid min-h-10 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 py-1">
+              <div className="min-w-0">
+                <div className="flex items-center justify-between gap-1">
+                  <p className="min-w-0 break-words text-xs font-semibold text-on-surface">{budget.category}</p>
+                  <span className={cn('shrink-0 text-xs font-semibold tabular-nums', budget.status === 'exceeded' ? 'text-tertiary' : 'aura-warning-text')}>{Math.round(budget.percent)}%</span>
+                </div>
+                <div aria-hidden="true" className="mt-1 h-1.5 overflow-hidden rounded-full bg-outline-variant/40">
+                  <div className={cn('h-full rounded-full', budget.status === 'exceeded' ? 'bg-tertiary' : 'bg-accent-amber')} style={{ width: `${Math.min(100, Math.max(0, budget.percent))}%` }} />
+                </div>
               </div>
+              <p className={cn('text-right text-xs font-semibold tabular-nums', budget.spent > budget.limit ? 'text-tertiary' : 'text-on-surface')}>
+                {budget.spent > budget.limit ? `${formatCurrency(budget.spent - budget.limit)} over` : `${formatCurrency(budget.remaining)} left`}
+              </p>
             </div>
           ))}
-        </Card>
+          {budgetsToWatch.length > 3 && <p className="text-xs text-on-surface-variant">Showing 3 of {budgetsToWatch.length} budgets</p>}
+        </DashboardSummarySection>
       )}
 
-      {isHydrated && isCurrentMonth && (
-        <Link to="/reports" className="flex min-h-12 items-center justify-between gap-3 rounded-2xl border border-outline-variant/20 px-4 py-2 text-sm font-semibold text-primary">
-          <span>This week's spending</span><span className="text-xs">View report</span>
+      {isHydrated && upcoming.length > 0 && (
+        <DashboardSummarySection userId={user?.id} section="home.upcoming" title="Upcoming expenses"
+          description={`${upcoming.length} scheduled this month`} summary={formatCurrency(upcomingTotal)}
+          icon={<CalendarDays className="h-5 w-5" />} tone="primary" defaultOpen={false} to="/planning" linkLabel="View plan">
+          {upcoming.slice(0, 3).map((item) => (
+            <div key={item.id} className="grid min-h-9 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 py-1 text-xs">
+              <p className="min-w-0 break-words font-medium text-on-surface">{item.title}</p>
+              <span className="text-on-surface-variant">{new Date(item.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}</span>
+              <span className="text-right font-semibold tabular-nums">{formatCurrency(item.amount)}</span>
+            </div>
+          ))}
+          <p className="text-xs text-on-surface-variant">{upcoming.length > 3 ? `Showing 3 of ${upcoming.length} · ` : ''}Not yet recorded</p>
+        </DashboardSummarySection>
+      )}
+
+      {isHydrated && weekly && (
+        <Link to="/reports" className={cn('aura-summary-surface flex min-h-12 items-center gap-2 rounded-2xl px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50',
+          weekly.change === null || weekly.change === 0 ? 'aura-card-tone-neutral' : weekly.change < 0 ? 'aura-card-tone-positive' : 'aura-card-tone-warning')}>
+          <ChartNoAxesColumn aria-hidden="true" className="aura-summary-accent h-5 w-5 shrink-0" />
+          <span className="min-w-0 flex-1">
+            <span className="block font-bold">This week's spending</span>
+            <span className="block text-xs text-on-surface-variant">{weeklyComparison}</span>
+          </span>
+          <span className="text-right text-sm font-semibold tabular-nums">{formatCurrency(weekly.totals.expenses)}</span>
+          <ChevronRight aria-hidden="true" className="h-4 w-4 shrink-0 text-on-surface-variant" />
         </Link>
       )}
 
@@ -323,28 +353,17 @@ export const Dashboard = () => {
       </Card>
 
       {/* ── 5. Cash flow chart ─────────────────────────────────────────── */}
-      <Card data-tour-id="home-cash-flow" className="space-y-3 p-4">
-        <div className="flex items-center justify-between">
-          <h3 className="font-headline text-base font-semibold text-on-surface">Cash flow</h3>
-          <span className="text-xs font-medium text-on-surface-variant">
-            {formatMonthLabel(selectedMonth)}
-          </span>
-        </div>
+      <DashboardSummarySection userId={user?.id} section="home.cash-flow" title="Cash flow"
+        description={formatMonthLabel(selectedMonth)} summary={isHydrated ? `${safeToSpendTotals.net >= 0 ? '+' : ''}${formatCurrency(safeToSpendTotals.net)}` : '—'}
+        icon={<ChartNoAxesColumn className="h-5 w-5" />} tone="neutral" defaultOpen={false}
+        to="/reports" linkLabel="View report" tourId="home-cash-flow">
         <CashFlowPreview
           transactions={filteredTransactions}
           month={selectedMonth}
           netAmount={safeToSpendTotals.net}
           netMomChange={netMomChange}
         />
-        <div className="aura-divider-top mt-1 flex justify-end pt-3">
-          <Link
-            to="/reports"
-            className="text-sm font-medium text-primary hover:underline"
-          >
-            View report
-          </Link>
-        </div>
-      </Card>
+      </DashboardSummarySection>
 
       {homeInsights.length > 0 && (
         <section className="rounded-2xl border border-primary/15 bg-primary/5 p-4" aria-label="Monthly insights">
@@ -358,17 +377,9 @@ export const Dashboard = () => {
       )}
 
       {/* ── 8. Recent transactions ─────────────────────────────────────── */}
-      <section data-tour-id="home-recent" className="aura-card p-4" aria-label="Recent transactions">
-        <div className="mb-2 flex items-center justify-between">
-            <h3 className="font-headline text-base font-semibold text-on-surface">Recent transactions</h3>
-            <Link
-              to="/transactions"
-              className="text-sm font-medium text-primary hover:underline"
-            >
-              View all
-            </Link>
-        </div>
-
+      <DashboardSummarySection userId={user?.id} section="home.recent" title="Recent transactions"
+        description={`${recentTransactions.length} recent entries`} icon={<ReceiptText className="h-5 w-5" />}
+        defaultOpen to="/transactions" linkLabel="View all" tourId="home-recent">
         {groupedRecent.length > 0 ? (
           <div className="space-y-1">
             {groupedRecent.map((group) => (
@@ -433,7 +444,7 @@ export const Dashboard = () => {
             action={{ label: 'Add transaction', to: '/add' }}
           />
         )}
-      </section>
+      </DashboardSummarySection>
 
       {/* ── Dialogs ───────────────────────────────────────────────────── */}
       <ConfirmDialog
