@@ -207,6 +207,7 @@ export const AddTransaction = () => {
       saveError={saveError}
       recentCategories={suggestions?.categories}
       titleSuggestions={suggestions?.titles}
+      titleHint={suggestions?.titleHint}
       submitLabel={`${id ? 'Update' : 'Save'} ${type}`}
       errors={{ title: titleError ?? undefined }}
       clearError={(field) => {

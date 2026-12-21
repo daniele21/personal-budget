@@ -1,14 +1,15 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Camera, Pencil, X } from 'lucide-react';
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { CalendarDays, Camera, ChevronDown, ChevronRight, History, Pencil, SlidersHorizontal, X } from 'lucide-react';
 import { motion } from 'motion/react';
 import { APP_CONFIG } from '../../constants';
 import type { TransactionReportingClass } from '../../types';
-import { AccordionSection, Button, Card, SegmentedControl } from '../ui';
+import { Button, SegmentedControl } from '../ui';
 import { CategoryPicker } from '../CategoryPicker';
 import { NumericKeypadModal } from '../NumericKeypadModal';
 import { ReportingTreatmentToggle } from '../ExtraFlagToggle';
 import { ReportingTreatmentInfo } from '../ReportingTreatmentInfo';
 import { useToast } from '../Toast';
+import { getLocalDateInputValue } from '../../utils/dates';
 
 export interface TransactionEditorErrors {
   amount?: string;
@@ -51,10 +52,10 @@ interface TransactionEditorProps {
   saveError?: string | null;
   recentCategories?: string[];
   titleSuggestions?: string[];
+  titleHint?: string;
   context?: React.ReactNode;
   recurringNotice?: React.ReactNode;
   secondaryAction?: React.ReactNode;
-  stickyBottomClassName?: string;
   hideReportingTreatment?: boolean;
   categorySelectionRequired?: boolean;
   categoryHint?: string;
@@ -93,10 +94,10 @@ export function TransactionEditor({
   saveError,
   recentCategories = [],
   titleSuggestions = [],
+  titleHint,
   context,
   recurringNotice,
   secondaryAction,
-  stickyBottomClassName = 'bottom-[4.25rem]',
   hideReportingTreatment = false,
   categorySelectionRequired = false,
   categoryHint,
@@ -108,10 +109,149 @@ export function TransactionEditor({
   );
   const fileInputRef = useRef<HTMLInputElement>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
+  const editorRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const [titleFocused, setTitleFocused] = useState(false);
+  const titleFieldRef = useRef<HTMLDivElement>(null);
+  const suggestionListRef = useRef<HTMLDivElement>(null);
+  const suggestionListId = useId();
+  const [suggestionsRequested, setSuggestionsRequested] = useState(false);
+  const [activeSuggestion, setActiveSuggestion] = useState(-1);
+  const [composing, setComposing] = useState(false);
+  const [caretAtEnd, setCaretAtEnd] = useState(true);
+  const [suggestionPosition, setSuggestionPosition] = useState<{ side: 'above' | 'below'; height: number }>({ side: 'below', height: 156 });
+  const autocomplete = titleHint !== undefined || titleSuggestions.length > 0;
+  const matchingTitles = titleSuggestions.slice(0, 3);
+  const suggestionsOpen = autocomplete && suggestionsRequested && !busy && !composing && matchingTitles.length > 0;
+  const popupVisible = suggestionsOpen && suggestionPosition.height >= 48;
+  const currentSuggestion = matchingTitles[activeSuggestion];
+  const ghostTitle = (currentSuggestion ?? matchingTitles[0]) || '';
+  const ghostSuffix = popupVisible && caretAtEnd && title.length > 0 && ghostTitle.toLocaleLowerCase().startsWith(title.toLocaleLowerCase())
+    ? ghostTitle.slice(title.length) : '';
+
+  const syncCaret = (input: HTMLInputElement) => {
+    setCaretAtEnd(input.selectionStart === input.value.length &&
+      input.selectionEnd === input.value.length && input.scrollLeft === 0);
+  };
+  const dismissSuggestions = () => {
+    setSuggestionsRequested(false);
+    setActiveSuggestion(-1);
+  };
+  const acceptTitle = (suggestion: string) => {
+    setTitle(suggestion);
+    clearError?.('title');
+    dismissSuggestions();
+  };
+  const [viewport, setViewport] = useState({ height: typeof window === 'undefined' ? 800 : window.innerHeight, available: 0 });
 
   useEffect(() => {
-    if (initialMoreOptionsOpen) setIsMoreOptionsOpen(true);
-  }, [initialMoreOptionsOpen]);
+    const visual = window.visualViewport;
+    const update = () => {
+      const height = visual?.height ?? window.innerHeight;
+      const top = editorRef.current?.getBoundingClientRect().top ?? 0;
+      const available = Math.max(0, Math.floor(height + (visual?.offsetTop ?? 0) - top));
+      setViewport(previous => previous.height === height && previous.available === available
+        ? previous : { height, available });
+    };
+    update();
+    window.addEventListener('resize', update);
+    visual?.addEventListener('resize', update);
+    visual?.addEventListener('scroll', update);
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null;
+    if (editorRef.current?.parentElement) observer?.observe(editorRef.current.parentElement);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', update);
+      visual?.removeEventListener('resize', update);
+      visual?.removeEventListener('scroll', update);
+    };
+  }, []);
+  const compact = titleFocused && viewport.height < 600 && !errors.amount && !errors.date && !errors.paymentMethod;
+  useEffect(() => {
+    if (viewport.height >= 600 && document.activeElement !== titleInputRef.current) {
+      setTitleFocused(false);
+    }
+  }, [viewport.height]);
+  useEffect(() => {
+    const body = bodyRef.current;
+    const input = titleInputRef.current;
+    if (compact && body && input && input === document.activeElement) {
+      // Keep the focused title within the independent scroll area.
+      const bounds = body.getBoundingClientRect();
+      const field = input.getBoundingClientRect();
+      if (field.top < bounds.top || field.bottom > bounds.bottom) {
+        body.scrollTop += field.top - bounds.top - 12;
+      }
+    }
+  }, [compact]);
+  useLayoutEffect(() => {
+    if (!suggestionsOpen) return;
+    const field = titleFieldRef.current;
+    const body = bodyRef.current;
+    if (!field || !body) return;
+    const update = () => {
+      const anchor = field.getBoundingClientRect();
+      const bounds = body.getBoundingClientRect();
+      // The list lives inside the scroll surface, which ends before the footer.
+      // A geometry-less test DOM has no layout; leave the logical options available.
+      if (bounds.height === 0 && anchor.height === 0) return;
+      const visual = window.visualViewport;
+      const top = Math.max(bounds.top, visual?.offsetTop ?? 0);
+      const bottom = Math.min(bounds.bottom, (visual?.offsetTop ?? 0) + (visual?.height ?? window.innerHeight));
+      const above = Math.max(0, Math.floor(anchor.top - top - 4));
+      const below = Math.max(0, Math.floor(bottom - anchor.bottom - 4));
+      const desired = matchingTitles.length * 48 + 2;
+      const side = below >= desired || below >= above ? 'below' : 'above';
+      const height = anchor.bottom <= top || anchor.top >= bottom
+        ? 0 : Math.min(desired, side === 'below' ? below : above);
+      setSuggestionPosition(old => old.side === side && old.height === height ? old : { side, height });
+    };
+    update();
+    body.addEventListener('scroll', update, { passive: true });
+    window.addEventListener('resize', update);
+    window.visualViewport?.addEventListener('resize', update);
+    window.visualViewport?.addEventListener('scroll', update);
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null;
+    observer?.observe(field);
+    observer?.observe(body);
+    return () => {
+      observer?.disconnect();
+      body.removeEventListener('scroll', update);
+      window.removeEventListener('resize', update);
+      window.visualViewport?.removeEventListener('resize', update);
+      window.visualViewport?.removeEventListener('scroll', update);
+    };
+  }, [suggestionsOpen, matchingTitles.length, compact, viewport.available]);
+
+  useEffect(() => {
+    if (!popupVisible || activeSuggestion < 0) return;
+    const list = suggestionListRef.current;
+    const option = list?.children[activeSuggestion] as HTMLElement | undefined;
+    if (!list || !option) return;
+    if (option.offsetTop < list.scrollTop) list.scrollTop = option.offsetTop;
+    else if (option.offsetTop + option.offsetHeight > list.scrollTop + list.clientHeight) {
+      list.scrollTop = option.offsetTop + option.offsetHeight - list.clientHeight;
+    }
+  }, [activeSuggestion, popupVisible]);
+
+  const today = date === getLocalDateInputValue();
+  const localDate = date ? new Date(date + 'T12:00:00') : null;
+  const dateLabel = today ? 'Today' : localDate && Number.isFinite(localDate.getTime())
+    ? new Intl.DateTimeFormat(undefined, {
+      day: 'numeric', month: 'short',
+      ...(localDate.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}),
+    }).format(localDate) : 'Choose date';
+  const typeLabel = type === 'expense' ? 'Expense' : 'Income';
+  const treatmentLabel = reportingClass === 'extra' ? 'Extra' : reportingClass === 'reimbursement' ? 'Refund' : '';
+  const optionsSummary = [
+    paymentMethod,
+    ...(allowNotesAndReceipt && description.trim() ? ['Notes'] : []),
+    ...(allowNotesAndReceipt && attachmentUrl ? ['Receipt'] : []),
+  ].join(' · ');
+
+  useEffect(() => {
+    if (initialMoreOptionsOpen || errors.paymentMethod) setIsMoreOptionsOpen(true);
+  }, [initialMoreOptionsOpen, errors.paymentMethod]);
 
   useEffect(() => {
     if (errors.title) titleInputRef.current?.focus();
@@ -131,10 +271,12 @@ export function TransactionEditor({
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: 4 }}
-      className="mx-auto max-w-md pb-20"
+      ref={editorRef}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      className="mx-auto flex min-h-0 max-w-md flex-col"
+      style={{ height: viewport.available || undefined }}
     >
       <form
         noValidate
@@ -143,77 +285,94 @@ export function TransactionEditor({
           event.preventDefault();
           if (!busy && !submitDisabled) void onSubmit();
         }}
-        className="space-y-3"
+        className="flex min-h-0 flex-1 flex-col"
+        data-entry-density={compact ? 'focused' : 'normal'}
       >
+        <div ref={bodyRef} data-entry-scroll className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-1 pb-3 scroll-pb-3">
         {context}
-
-        <Card
-          as="section"
-          aria-label={`${type === 'expense' ? 'Expense' : 'Income'} amount entry`}
+        <section
+          aria-label={`${typeLabel} amount entry`}
           data-tour-id="add-entry"
           data-transaction-type={type}
-          className="relative overflow-hidden p-0 text-center"
+          className="border-b border-outline-variant/45"
         >
-          <motion.div
-            key={type}
-            aria-hidden="true"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ duration: 0.28, ease: 'easeOut' }}
-            className={`aura-transaction-entry-wash aura-transaction-entry-wash-${type}`}
-          />
-
-          <div className="relative z-[1] border-b border-outline-variant/15 p-2.5">
+          {compact && (
+            <div className="flex min-h-14 items-center justify-between gap-2 py-1">
+              <div className="min-w-0">
+                <p className="truncate text-[11px] font-medium text-on-surface-variant">
+                  {typeLabel} · {dateLabel}{treatmentLabel && !hideReportingTreatment ? ` · ${treatmentLabel}` : ''}
+                </p>
+                <p className="break-all font-headline text-2xl font-extrabold leading-tight tabular-nums text-primary">
+                  {APP_CONFIG.currency}{amount}
+                </p>
+              </div>
+              <button type="button" className="min-h-12 shrink-0 rounded-lg px-2 text-sm font-semibold text-primary focus-visible:ring-2 focus-visible:ring-primary/40"
+                onClick={() => { titleInputRef.current?.blur(); setTitleFocused(false); }}>
+                Edit details <ChevronDown className="inline h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+          )}
+          <div hidden={compact} className="pt-2">
             <SegmentedControl
               value={type}
               onChange={setType}
               disabled={typeLocked || busy}
-              ariaLabel={typeLocked
-                ? 'Transaction type, detected payments are expenses'
-                : 'Transaction type'}
+              ariaLabel={typeLocked ? 'Transaction type, detected payments are expenses' : 'Transaction type'}
               tone={type === 'income' ? 'positive' : 'primary'}
-              className="w-full border-0 bg-surface-container-low"
-              optionClassName="min-h-9"
+              className="w-full border-0 bg-surface-container-high/65"
+              optionClassName="min-h-12 text-sm font-semibold"
               options={[
                 { value: 'expense', label: 'Expense' },
                 { value: 'income', label: 'Income' },
               ]}
             />
+            <div className={`grid grid-cols-[minmax(0,1fr)_minmax(0,42%)] items-center gap-2 py-5 ${type === 'income' ? 'min-[440px]:grid-cols-[minmax(0,1fr)_auto]' : ''}`}>
+              <div className={`min-w-0 [container-type:inline-size] ${!hideReportingTreatment && type === 'expense' ? 'row-span-2' : !hideReportingTreatment ? 'min-[440px]:row-span-2' : ''}`}>
+                <p className="text-xs font-medium text-on-surface-variant">Amount</p>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setIsKeypadOpen(true)}
+                  className={`flex min-h-12 max-w-full items-baseline gap-1 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 ${type === 'income' ? 'text-secondary' : 'text-primary'}`}
+                  aria-label={`Edit amount, currently ${APP_CONFIG.currency}${amount}`}
+                  aria-invalid={Boolean(errors.amount)}
+                >
+                  <span className="shrink-0 font-headline text-xl font-semibold">{APP_CONFIG.currency}</span>
+                  <span data-entry-amount-digits className={`min-w-0 ${amount.length > 10 ? 'break-all' : 'whitespace-nowrap'} font-headline font-extrabold leading-none tracking-[-0.045em] tabular-nums ${amount.length > 10 ? 'text-lg' : amount.length > 7 ? 'text-[clamp(14px,12cqw,24px)]' : amount.length > 5 ? 'text-[clamp(16px,17cqw,32px)]' : 'text-[clamp(20px,23cqw,44px)]'}`}>{amount}</span>
+                  <Pencil aria-hidden="true" className="h-3.5 w-3.5 shrink-0 self-center text-on-surface-variant" />
+                </button>
+              </div>
+              <div className="flex min-w-0 justify-end">
+                <div className="relative flex min-h-12 max-w-full items-center justify-end gap-1.5 rounded-lg px-1.5 focus-within:ring-2 focus-within:ring-primary/40">
+                  <CalendarDays aria-hidden="true" className="h-4 w-4 shrink-0 text-on-surface-variant"/>
+                  <span aria-hidden="true" className="min-w-0 truncate text-sm font-semibold text-on-surface">{dateLabel}</span>
+                  <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-on-surface-variant"/>
+                  <input
+                    disabled={busy}
+                    id="transaction-date"
+                    aria-label="Date"
+                    required
+                    type="date"
+                    aria-invalid={Boolean(errors.date)}
+                    className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                    onClick={(event) => {
+                      try { event.currentTarget.showPicker?.(); } catch { /* Native input fallback. */ }
+                    }}
+                    value={date}
+                    onChange={(event) => { setDate(event.target.value); clearError?.('date'); }}
+                  />
+                </div>
+              </div>
+              {!hideReportingTreatment && (
+                <div data-tour-id="reporting-treatment" className={`flex min-w-0 items-center justify-end ${type === 'income' ? 'col-span-2 min-[440px]:col-span-1' : ''}`}>
+                  <ReportingTreatmentToggle value={reportingClass} type={type} onChange={setReportingClass} compact disabled={busy} />
+                  <ReportingTreatmentInfo compact />
+                </div>
+              )}
+            </div>
           </div>
-
-          <div className="relative z-[1] px-4 py-4">
-            <p className={`mb-1 text-micro font-bold uppercase tracking-wide ${
-              type === 'income' ? 'text-secondary' : 'text-primary'
-            }`}>Amount</p>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => setIsKeypadOpen(true)}
-              className="group relative inline-flex min-h-12 max-w-full items-baseline justify-center rounded-xl px-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
-              aria-label={`Edit amount, currently ${APP_CONFIG.currency}${amount}`}
-              aria-invalid={Boolean(errors.amount)}
-            >
-              <span className={`mr-1.5 font-headline text-xl font-bold ${
-                type === 'income' ? 'text-secondary/70' : 'text-primary/70'
-              }`}>{APP_CONFIG.currency}</span>
-              <span className={`truncate font-headline text-4xl font-extrabold tabular-nums transition-colors group-active:scale-[0.98] ${
-                type === 'income' ? 'text-secondary' : 'text-primary'
-              }`}>
-                {amount}
-              </span>
-              <Pencil className={`ml-2 h-3.5 w-3.5 shrink-0 transition-colors ${
-                type === 'income'
-                  ? 'text-secondary/45 group-hover:text-secondary'
-                  : 'text-primary/45 group-hover:text-primary'
-              }`} />
-            </button>
-            {errors.amount && (
-              <p role="alert" className="mt-1 text-xs font-medium text-tertiary">
-                {errors.amount}
-              </p>
-            )}
-          </div>
-
+          {errors.amount && <p role="alert" className="pb-2 text-xs font-medium text-tertiary">{errors.amount}</p>}
+          {errors.date && <p role="alert" className="pb-2 text-xs font-medium text-tertiary">{errors.date}</p>}
           <NumericKeypadModal
             isOpen={isKeypadOpen}
             onClose={() => setIsKeypadOpen(false)}
@@ -223,110 +382,139 @@ export function TransactionEditor({
             }}
             initialValue={amount}
           />
-        </Card>
+        </section>
 
         {recurringNotice}
 
-        <Card tone="primary" colorized className="space-y-2 overflow-hidden p-2">
-          <div data-tour-id="add-details" className="space-y-2">
-            <div className="aura-card-inverse px-3.5 py-3.5">
-              <div className="mb-1.5 flex items-center justify-between gap-3">
-                <label htmlFor="transaction-title" className="text-micro font-extrabold uppercase tracking-wide text-inverse-on-surface-variant">
-                  Transaction title
-                </label>
-                <span className="rounded-full bg-inverse-on-surface/10 px-2 py-1 text-micro font-bold text-inverse-on-surface ring-1 ring-inset ring-inverse-on-surface/15">
-                  Required
-                </span>
+        <div>
+          <div data-tour-id="add-details">
+            <div className="border-b border-outline-variant/45 py-3 focus-within:border-primary/60">
+              <label htmlFor="transaction-title" className="block text-xs font-semibold text-on-surface-variant">
+                Transaction title <span aria-hidden="true" className="text-primary">*</span>
+              </label>
+              <div ref={titleFieldRef} className="relative">
+                {ghostSuffix && (
+                  <div aria-hidden="true" data-title-ghost className="pointer-events-none absolute inset-0 flex items-center overflow-hidden whitespace-pre px-0 font-headline text-lg font-semibold leading-7 text-on-surface-variant/70">
+                    <span className="invisible shrink-0 whitespace-pre">{title}</span><span className="shrink-0 whitespace-pre">{ghostSuffix}</span>
+                  </div>
+                )}
+                <input
+                  ref={titleInputRef}
+                  disabled={busy}
+                  id="transaction-title"
+                  aria-label="Transaction title"
+                  role={autocomplete ? 'combobox' : undefined}
+                  aria-autocomplete={autocomplete ? 'list' : undefined}
+                  aria-expanded={autocomplete ? popupVisible : undefined}
+                  aria-controls={popupVisible ? suggestionListId : undefined}
+                  aria-activedescendant={popupVisible && currentSuggestion ? `${suggestionListId}-${activeSuggestion}` : undefined}
+                  required
+                  autoComplete="off"
+                  enterKeyHint="done"
+                  aria-invalid={Boolean(errors.title)}
+                  aria-describedby={errors.title ? 'transaction-title-error' : undefined}
+                  onFocus={(event) => {
+                    setTitleFocused(true);
+                    setSuggestionsRequested(true);
+                    syncCaret(event.currentTarget);
+                  }}
+                  onBlur={() => {
+                    dismissSuggestions();
+                    if (viewport.height >= 600) setTitleFocused(false);
+                  }}
+                  onSelect={(event) => syncCaret(event.currentTarget)}
+                  onCompositionStart={() => setComposing(true)}
+                  onCompositionEnd={(event) => { setComposing(false); syncCaret(event.currentTarget); }}
+                  onKeyDown={(event) => {
+                    if (event.nativeEvent.isComposing || composing) return;
+                    if (event.key === 'Escape' && suggestionsOpen) {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      dismissSuggestions();
+                    } else if (popupVisible && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+                      event.preventDefault();
+                      const direction = event.key === 'ArrowDown' ? 1 : -1;
+                      setActiveSuggestion(index => index < 0
+                        ? (direction === 1 ? 0 : matchingTitles.length - 1)
+                        : (index + direction + matchingTitles.length) % matchingTitles.length);
+                    } else if (event.key === 'ArrowRight' && ghostSuffix &&
+                        event.currentTarget.selectionStart === title.length && event.currentTarget.selectionEnd === title.length) {
+                      event.preventDefault();
+                      acceptTitle(ghostTitle);
+                    } else if (event.key === 'Enter') {
+                      event.preventDefault();
+                      if (popupVisible && currentSuggestion) acceptTitle(currentSuggestion);
+                      else {
+                        dismissSuggestions();
+                        event.currentTarget.blur();
+                        setTitleFocused(false);
+                      }
+                    }
+                  }}
+                  className="relative min-h-12 w-full rounded-lg border-0 bg-transparent px-0 font-headline text-lg font-semibold leading-7 text-on-surface outline-none placeholder:font-normal placeholder:text-on-surface-variant focus-visible:ring-2 focus-visible:ring-primary/25"
+                  placeholder={titleHint || 'e.g. Weekly groceries'}
+                  value={title}
+                  onChange={(event) => {
+                    setTitle(event.target.value);
+                    clearError?.('title');
+                    setSuggestionsRequested(true);
+                    setActiveSuggestion(-1);
+                    syncCaret(event.currentTarget);
+                  }}
+                />
+                {popupVisible && (
+                  <div ref={suggestionListRef} id={suggestionListId} role="listbox" aria-label="Recent titles"
+                    data-title-overlay data-placement={suggestionPosition.side}
+                    className={`absolute inset-x-0 z-30 overflow-y-auto overscroll-contain rounded-xl border border-outline-variant/60 bg-surface-container-lowest shadow-lg ${suggestionPosition.side === 'above' ? 'bottom-full mb-1' : 'top-full mt-1'}`}
+                    style={{ maxHeight: suggestionPosition.height }}
+                  >
+                    {matchingTitles.map((suggestion, index) => (
+                      <button key={suggestion} id={`${suggestionListId}-${index}`} role="option" aria-selected={activeSuggestion === index}
+                        type="button" tabIndex={-1}
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => acceptTitle(suggestion)}
+                        className={`flex min-h-12 w-full items-center gap-2 px-3 text-left text-sm font-medium text-on-surface ${activeSuggestion === index ? 'bg-primary/10' : 'hover:bg-primary/5'}`}>
+                        <History className="h-4 w-4 shrink-0 text-on-surface-variant" aria-hidden="true"/>
+                        <span className="min-w-0 flex-1 truncate">{suggestion}</span>
+                        <ChevronRight className="h-4 w-4 shrink-0 text-on-surface-variant" aria-hidden="true"/>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
-              <input
-                ref={titleInputRef}
-                disabled={busy}
-                id="transaction-title"
-                required
-                aria-invalid={Boolean(errors.title)}
-                aria-describedby={errors.title ? 'transaction-title-error' : 'transaction-title-hint'}
-                className={`min-h-12 w-full rounded-xl border bg-surface-container-lowest px-3.5 py-3 text-sm font-bold text-on-surface shadow-sm outline-none transition placeholder:font-normal placeholder:text-on-surface-variant/55 focus:ring-2 ${
-                  errors.title
-                    ? 'border-tertiary/60 focus:border-tertiary focus:ring-tertiary/15'
-                    : 'border-inverse-on-surface/20 hover:border-inverse-on-surface/35 focus:border-inverse-accent/70 focus:ring-inverse-accent/25'
-                }`}
-                placeholder="e.g. Weekly groceries"
-                value={title}
-                onChange={(event) => {
-                  setTitle(event.target.value);
-                  clearError?.('title');
-                }}
-              />
-              {errors.title ? (
-                <p id="transaction-title-error" role="alert" className="mt-1.5 text-xs font-medium text-inverse-danger">
-                  {errors.title}
-                </p>
-              ) : (
-                <p id="transaction-title-hint" className="mt-1.5 text-xs text-inverse-on-surface-variant">
-                  Briefly describe this transaction
-                </p>
+              {errors.title && (
+                <p id="transaction-title-error" role="alert" className="text-xs font-medium text-tertiary">{errors.title}</p>
               )}
             </div>
-            {titleSuggestions.length > 0 && (
-              <div role="group" aria-label="Recent titles" className="flex flex-wrap gap-1.5 px-1">
-                <p className="w-full text-xs font-medium text-on-surface-variant">Suggested titles</p>
-                {titleSuggestions.map((suggestion) => (
-                  <button key={suggestion} type="button" disabled={busy}
-                    onClick={() => { setTitle(suggestion); clearError?.('title'); }}
-                    className="min-h-12 max-w-full rounded-xl border border-outline-variant/25 bg-surface-container-lowest px-3 text-xs font-medium text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30">
-                    <span className="block truncate">{suggestion}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-
-            <div className="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-outline-variant/20 bg-outline-variant/30 shadow-sm shadow-primary/5">
-              <div className="bg-surface-container-lowest">
-                <CategoryPicker
-                  disabled={busy}
-                  categories={categories}
-                  value={category}
-                  density="compact"
-                  onChange={(value) => {
-                    setCategory(value);
-                    clearError?.('category');
-                  }}
-                  onAddCategory={onAddCategory}
-                  requiredSelection={categorySelectionRequired}
-                />
-              </div>
-              <div className="flex min-h-16 min-w-0 flex-col justify-center bg-surface-container-lowest px-3.5 py-3 transition-colors focus-within:bg-primary/5 hover:bg-surface-container-low">
-                <label htmlFor="transaction-date" className="mb-0.5 block text-micro font-bold text-on-surface-variant">Date</label>
-                <input
-                  disabled={busy}
-                  id="transaction-date"
-                  required
-                  type="date"
-                  aria-invalid={Boolean(errors.date)}
-                  className="min-w-0 w-full border-0 bg-transparent p-0 font-headline text-xs font-bold text-primary focus:ring-0"
-                  value={date}
-                  onChange={(event) => {
-                    setDate(event.target.value);
-                    clearError?.('date');
-                  }}
-                />
-              </div>
+            <div className="pt-2">
+              <CategoryPicker
+                disabled={busy}
+                categories={categories}
+                value={category}
+                density="entry"
+                onChange={(value) => {
+                  setCategory(value);
+                  clearError?.('category');
+                }}
+                onAddCategory={onAddCategory}
+                requiredSelection={categorySelectionRequired}
+              />
             </div>
-            {recentCategories.length > 0 && (
-              <div role="group" aria-label="Recent categories" className="flex flex-wrap gap-1.5 px-1">
+            {!compact && recentCategories.length > 0 && (
+              <div role="group" aria-label="Recent categories" className="flex flex-wrap gap-x-2 pb-2">
                 <p className="w-full text-xs font-medium text-on-surface-variant">Recent categories</p>
                 {recentCategories.map((suggestion) => (
                   <button key={suggestion} type="button" disabled={busy} aria-pressed={category === suggestion}
                     onClick={() => { setCategory(suggestion); clearError?.('category'); }}
-                    className={`min-h-12 max-w-full rounded-xl border px-3 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 ${category === suggestion ? 'border-primary/30 bg-primary/10 text-primary' : 'border-outline-variant/25 bg-surface-container-lowest text-on-surface'}`}>
-                    <span className="block truncate">{suggestion}</span>
+                    className="min-h-12 max-w-full rounded-lg text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30">
+                    <span className={`block truncate rounded-full px-3 py-1.5 ${category === suggestion ? 'bg-primary/12 text-primary font-semibold' : 'bg-surface-container-high/65 text-on-surface-variant'}`}>{suggestion}</span>
                   </button>
                 ))}
               </div>
             )}
-            {(errors.category || errors.date) && (
+            {errors.category && (
               <p role="alert" className="px-1 text-xs font-medium text-tertiary">
-                {errors.category ?? errors.date}
+                {errors.category}
               </p>
             )}
             {!errors.category && categorySelectionRequired && categoryHint && (
@@ -336,41 +524,19 @@ export function TransactionEditor({
             )}
           </div>
 
-          {!hideReportingTreatment && (
-            <div
-              data-tour-id="reporting-treatment"
-              className={`flex min-h-14 items-center justify-between gap-3 rounded-2xl border px-3.5 py-2.5 shadow-sm transition-colors ${
-                reportingClass === 'extra'
-                  ? 'border-accent-amber/30 bg-accent-amber/10 shadow-accent-amber/5'
-                  : reportingClass === 'reimbursement'
-                    ? 'border-secondary/30 bg-secondary/10 shadow-secondary/5'
-                    : 'border-outline-variant/20 bg-surface-container-lowest shadow-primary/5'
-              }`}
-            >
-              <div className="flex min-w-0 items-center gap-1">
-                <p className="text-xs font-bold text-on-surface-variant">Treatment</p>
-                <ReportingTreatmentInfo />
-              </div>
-              <ReportingTreatmentToggle
-                value={reportingClass}
-                type={type}
-                onChange={setReportingClass}
-              />
-            </div>
-          )}
-
-          <div data-tour-id="add-more-options">
-            <AccordionSection
-              title="More options"
-              description={allowNotesAndReceipt ? 'Payment, notes & receipt' : 'Payment method'}
-              open={isMoreOptionsOpen}
-              onOpenChange={setIsMoreOptionsOpen}
-              statusColor="primary"
-              className={`rounded-2xl border-outline-variant/20 shadow-sm shadow-primary/5 transition-colors ${
-                isMoreOptionsOpen ? 'bg-primary/5' : 'bg-surface-container-lowest'
-              }`}
-            >
-              <div className="space-y-4">
+          <section data-tour-id="add-more-options" hidden={compact} className="border-t border-outline-variant/45">
+            <button type="button" aria-expanded={isMoreOptionsOpen} aria-controls="more-options-accordion"
+              onClick={() => setIsMoreOptionsOpen(!isMoreOptionsOpen)}
+              className="flex min-h-16 w-full items-center gap-3 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30">
+              <SlidersHorizontal className="h-5 w-5 shrink-0 text-on-surface-variant" aria-hidden="true"/>
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-semibold text-on-surface">More options</span>
+                <span className="block truncate text-xs text-on-surface-variant">{optionsSummary}</span>
+              </span>
+              <ChevronDown className={`h-4 w-4 shrink-0 text-on-surface-variant ${isMoreOptionsOpen ? 'rotate-180' : ''}`} aria-hidden="true"/>
+            </button>
+            {isMoreOptionsOpen && (
+              <div id="more-options-accordion" className="space-y-4 pb-3">
                 <div className="flex flex-col gap-1 rounded-xl bg-surface-container-low p-3">
                   <label htmlFor="transaction-payment-method" className="text-micro font-bold text-on-surface-variant">Payment method</label>
                   <select
@@ -441,15 +607,16 @@ export function TransactionEditor({
                   </>
                 )}
               </div>
-            </AccordionSection>
-          </div>
-        </Card>
+            )}
+          </section>
+        </div>
 
         {secondaryAction}
+        </div>
 
-        <div className={`sticky ${stickyBottomClassName} z-20 -mx-1 rounded-2xl bg-surface/90 p-1 backdrop-blur-md`}>
+        <div data-entry-footer className="shrink-0 border-t border-outline-variant/45 bg-surface-container-lowest px-1 pt-3" style={{ paddingBottom: 'max(12px, env(safe-area-inset-bottom, 0px))' }}>
           {saveError && <p role="alert" className="px-2 py-2 text-sm text-tertiary">{saveError}</p>}
-          <Button type="submit" fullWidth disabled={busy || submitDisabled} className="min-h-12 rounded-2xl text-sm">
+          <Button type="submit" fullWidth disabled={busy || submitDisabled} className="min-h-12 rounded-xl border-0 bg-none bg-primary text-base shadow-none">
             {busy ? 'Saving securely…' : submitLabel}
           </Button>
         </div>

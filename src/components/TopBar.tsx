@@ -31,6 +31,7 @@ interface TopBarProps {
   /** Display variant — resolved automatically from route when omitted. */
   variant?: TopBarVariant;
   showProfile?: boolean;
+  focusedEntry?: boolean;
 }
 
 /** Resolve the variant from the current route when not passed explicitly. */
@@ -47,7 +48,7 @@ function useVariant(explicitVariant?: TopBarVariant): TopBarVariant {
   return 'default';
 }
 
-export const TopBar = ({ title, variant: explicitVariant, showProfile = true }: TopBarProps) => {
+export const TopBar = ({ title, variant: explicitVariant, showProfile = true, focusedEntry = false }: TopBarProps) => {
   const { user } = useApp();
   const navigate = useNavigate();
   const { pathname } = useLocation();
@@ -77,6 +78,7 @@ export const TopBar = ({ title, variant: explicitVariant, showProfile = true }: 
       const isShortcut =
         ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') ||
         (!isTyping && event.key === '/');
+      if (focusedEntry) return;
       if (isShortcut) {
         if (pathname === '/transactions' || pathname === '/history') return;
         event.preventDefault();
@@ -90,7 +92,7 @@ export const TopBar = ({ title, variant: explicitVariant, showProfile = true }: 
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [navigate, pathname]);
+  }, [navigate, pathname, focusedEntry]);
 
   // ── Shared action buttons ───────────────────────────────────────────
   const SearchBtn = (
@@ -166,7 +168,10 @@ export const TopBar = ({ title, variant: explicitVariant, showProfile = true }: 
     <button
       type="button"
       onClick={() => {
-        if (window.history.length > 1) navigate(-1);
+        if (focusedEntry) {
+          if (window.history.state?.idx > 0) navigate(-1);
+          else navigate('/transactions');
+        } else if (window.history.length > 1) navigate(-1);
         else navigate('/');
       }}
       className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
@@ -295,6 +300,17 @@ export const TopBar = ({ title, variant: explicitVariant, showProfile = true }: 
         <GlobalSearch isOpen={isSearchOpen} onClose={() => setIsSearchOpen(false)} />
         <NotificationCenter isOpen={isNotificationCenterOpen} onClose={() => setIsNotificationCenterOpen(false)} />
       </>
+    );
+  }
+
+  if (focusedEntry) {
+    return (
+      <header className="fixed top-0 z-50 w-full border-b border-outline-variant/15 bg-surface-container-lowest">
+        <div className="mx-auto flex h-14 max-w-md items-center gap-2 px-3 sm:max-w-xl sm:px-5 md:max-w-2xl">
+          {BackBtn}
+          <h1 className="min-w-0 truncate font-headline text-lg font-bold text-primary">{title}</h1>
+        </div>
+      </header>
     );
   }
 

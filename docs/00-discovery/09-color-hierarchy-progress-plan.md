@@ -205,3 +205,41 @@ Tasks:
 ## Definition Of Done
 
 The initiative is complete when every milestone task is checked, automated gates pass, visual and accessibility checks pass, documentation describes the implemented behavior, and the navigation files remain unchanged.
+
+
+## Superseding decision — Adaptive Quick Entry (2026-12-21)
+
+The earlier unchanged-navigation constraint is superseded **only** on manual add
+and edit routes. Their dedicated back/title header and save action replace
+global navigation while composing; other routes retain the original shell.
+Detected-payment review retains its own header and safety context.
+
+- Keep the existing NumericKeypadModal and its confirmation behavior unchanged.
+- Place the editable date and Extra/Refund controls beside the amount; retain
+  explicit treatment states, help, recurring locks, and independent validation.
+- Use neutral surfaces, a required title with a persistent accessible label,
+  category shortcuts, and a collapsed advanced summary reflecting actual values.
+- Compact the amount and hide redundant recent-category shortcuts while the
+  title is focused in a constrained viewport. Keep the primary category picker,
+  title suggestions, validation, and all draft state available. Account for
+  visual viewport occlusion when positioning the sticky save action.
+- Do not infer or overwrite category, amount, payment method, or reporting class.
+- Keep detected-payment duplicate safeguards, required category, locked type,
+  native verified save and receipt/notes restrictions.
+
+Acceptance: manual create/edit, detected review, date and treatment changes,
+keypad confirm/cancel, keyboard focus and draft retention, dark/light and
+320–430px layouts. Real Samsung/Gboard keyboard, TalkBack and physical-device
+layout remain release evidence; no physical evidence claimed at implementation.
+
+### Quick Entry visual evidence
+
+The Chromium E2E suite captures synthetic screenshots at 360, 390 and 430 CSS px (empty, filled, existing keypad and Extra), plus a resized 390×420 viewport with title focus, expanded options, dark mode and detected-payment review. These are actual rendered app screenshots, not visual baselines or physical keyboard recordings. PNG attachments are retained by the existing browser shard artifacts (seven days) and HTML report. Verify labels, focus, selected states and horizontal overflow; review the images before approving the visual design. The short viewport simulates available content area only. Actual Android IME, safe area and TalkBack still require physical-device evidence.
+
+### Superseding visual review — second composition (2026-12-21)
+
+The first rendered candidate was rejected on visual grounds despite passing CI. Replace its stacked cards with one continuous neutral surface, a prominent amount and quiet metadata, a flat category row and small visual chips. Keep a distinct, non-overlapping scroll region and bottom action footer for both normal and constrained viewports, measured against the visible viewport rather than overlaying scroll content. When editing the title in a short viewport, show a compact amount/type/date/treatment summary, title suggestions and primary category picker; Edit details restores the full form. Retain the numeric modal and all existing financial semantics. Browser acceptance additionally checks bottom alignment and unobscured, clickable title suggestions in the simulated short viewport. Capture a 320px income example; manual visual acceptance and real IME evidence remain separate from automated success.
+
+### Superseding title interaction — contextual autocomplete (2026-12-21)
+
+The permanent recent-title section is removed. New manual entries may display the most recent eligible local title as a placeholder, never as the saved value; an empty history retains the generic hint. Prefix completion (from two characters, same type, active categories, excluding recurring entries) is a gray visual suffix only, shown while editing at the end of the field. Up to three results appear in a scrollable anchored listbox, sized to available space above or below the field inside the scroll region, never over the action footer. Touch/click, arrow navigation followed by Enter, or ArrowRight on the visible completion explicitly accepts a title. Escape, blur and an unmatched prefix dismiss the list; Enter without an active selection leaves the typed value intact. Composition input is not intercepted. Existing edit/detected flows do not receive history suggestions. No changes to category selection, storage, privacy, or keypad. On narrow income layouts the treatment chips use a compact secondary line inside the amount region so the amount remains readable. Browser acceptance checks no category reflow, one-line normal amount at 320px, real clickable overlay above the action footer, and fresh screenshots.

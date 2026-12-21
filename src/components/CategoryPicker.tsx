@@ -12,7 +12,7 @@ interface CategoryPickerProps {
   onAddCategory?: (name: string) => void;
   label?: string;
   disabled?: boolean;
-  density?: 'default' | 'compact';
+  density?: 'default' | 'compact' | 'entry';
   requiredSelection?: boolean;
 }
 
@@ -76,7 +76,9 @@ export const CategoryPicker = ({
           disabled={disabled}
           className={cn(
             'flex w-full items-center text-left transition-all focus:outline-none focus:ring-2 focus:ring-primary disabled:cursor-not-allowed disabled:opacity-60',
-            density === 'compact'
+            density === 'entry'
+              ? 'min-h-12 gap-3 rounded-lg bg-transparent py-2 hover:bg-primary/5'
+              : density === 'compact'
               ? 'h-full min-h-16 gap-2.5 rounded-none bg-transparent px-3.5 py-3 hover:bg-primary/5 disabled:hover:bg-transparent'
               : 'gap-3 rounded-2xl bg-surface-container-high px-4 py-3 hover:bg-surface-container-low disabled:hover:bg-surface-container-high',
             needsSelection && 'bg-accent-amber/10 ring-2 ring-inset ring-accent-amber/35 hover:bg-accent-amber/15',
@@ -87,7 +89,9 @@ export const CategoryPicker = ({
         >
           <div className={cn(
             'flex flex-shrink-0 items-center justify-center',
-            density === 'compact'
+            density === 'entry'
+              ? cn('h-10 w-10 rounded-xl bg-primary/8 text-primary', needsSelection && 'bg-accent-amber/15 text-on-surface')
+              : density === 'compact'
               ? cn(
                 'h-8 w-8 rounded-lg shadow-sm',
                 needsSelection
@@ -99,7 +103,7 @@ export const CategoryPicker = ({
             <CategoryIcon
               category={selectedCategory}
               className={cn(
-                'h-4 w-4',
+                density === 'entry' ? 'h-5 w-5' : 'h-4 w-4',
                 density === 'compact'
                   ? needsSelection ? 'text-on-surface' : 'text-on-primary'
                   : 'text-primary',
@@ -107,8 +111,8 @@ export const CategoryPicker = ({
             />
           </div>
           <div className="min-w-0 flex-1">
-            {density === 'compact' && (
-              <p className="mb-0.5 flex items-center gap-1.5 text-micro font-bold text-on-surface-variant">
+            {density !== 'default' && (
+              <p className={cn("mb-0.5 flex items-center gap-1.5 text-on-surface-variant", density === "entry" ? "text-xs font-medium" : "text-micro font-bold")}>
                 <span>{label}</span>
                 {needsSelection && (
                   <span className="rounded-full bg-accent-amber/20 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wide text-on-surface">
@@ -119,7 +123,7 @@ export const CategoryPicker = ({
             )}
             <p className={cn(
               'truncate font-bold text-on-surface',
-              density === 'compact' ? 'text-xs' : 'text-sm',
+              density === 'entry' ? 'text-base font-semibold' : density === 'compact' ? 'text-xs' : 'text-sm',
             )}>
               {selectedCategory || 'Choose category'}
             </p>
