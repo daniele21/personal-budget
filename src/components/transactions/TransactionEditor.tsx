@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { CalendarDays, Camera, ChevronDown, ChevronRight, History, Pencil, SlidersHorizontal, X } from 'lucide-react';
 import { motion } from 'motion/react';
 import { APP_CONFIG } from '../../constants';
@@ -52,6 +52,7 @@ interface TransactionEditorProps {
   saveError?: string | null;
   recentCategories?: string[];
   titleSuggestions?: string[];
+  titleHint?: string;
   context?: React.ReactNode;
   recurringNotice?: React.ReactNode;
   secondaryAction?: React.ReactNode;
@@ -93,6 +94,7 @@ export function TransactionEditor({
   saveError,
   recentCategories = [],
   titleSuggestions = [],
+  titleHint,
   context,
   recurringNotice,
   secondaryAction,
@@ -110,6 +112,36 @@ export function TransactionEditor({
   const editorRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const [titleFocused, setTitleFocused] = useState(false);
+  const titleFieldRef = useRef<HTMLDivElement>(null);
+  const suggestionListRef = useRef<HTMLDivElement>(null);
+  const suggestionListId = useId();
+  const [suggestionsRequested, setSuggestionsRequested] = useState(false);
+  const [activeSuggestion, setActiveSuggestion] = useState(-1);
+  const [composing, setComposing] = useState(false);
+  const [caretAtEnd, setCaretAtEnd] = useState(true);
+  const [suggestionPosition, setSuggestionPosition] = useState<{ side: 'above' | 'below'; height: number }>({ side: 'below', height: 156 });
+  const autocomplete = titleHint !== undefined || titleSuggestions.length > 0;
+  const matchingTitles = titleSuggestions.slice(0, 3);
+  const suggestionsOpen = autocomplete && suggestionsRequested && !busy && !composing && matchingTitles.length > 0;
+  const popupVisible = suggestionsOpen && suggestionPosition.height >= 48;
+  const currentSuggestion = matchingTitles[activeSuggestion];
+  const ghostTitle = (currentSuggestion ?? matchingTitles[0]) || '';
+  const ghostSuffix = popupVisible && caretAtEnd && title.length > 0 && ghostTitle.toLocaleLowerCase().startsWith(title.toLocaleLowerCase())
+    ? ghostTitle.slice(title.length) : '';
+
+  const syncCaret = (input: HTMLInputElement) => {
+    setCaretAtEnd(input.selectionStart === input.value.length &&
+      input.selectionEnd === input.value.length && input.scrollLeft === 0);
+  };
+  const dismissSuggestions = () => {
+    setSuggestionsRequested(false);
+    setActiveSuggestion(-1);
+  };
+  const acceptTitle = (suggestion: string) => {
+    setTitle(suggestion);
+    clearError?.('title');
+    dismissSuggestions();
+  };
   const [viewport, setViewport] = useState({ height: typeof window === 'undefined' ? 800 : window.innerHeight, available: 0 });
 
   useEffect(() => {
@@ -152,6 +184,56 @@ export function TransactionEditor({
       }
     }
   }, [compact]);
+  useLayoutEffect(() => {
+    if (!suggestionsOpen) return;
+    const field = titleFieldRef.current;
+    const body = bodyRef.current;
+    if (!field || !body) return;
+    const update = () => {
+      const anchor = field.getBoundingClientRect();
+      const bounds = body.getBoundingClientRect();
+      // The list lives inside the scroll surface, which ends before the footer.
+      // A geometry-less test DOM has no layout; leave the logical options available.
+      if (bounds.height === 0 && anchor.height === 0) return;
+      const visual = window.visualViewport;
+      const top = Math.max(bounds.top, visual?.offsetTop ?? 0);
+      const bottom = Math.min(bounds.bottom, (visual?.offsetTop ?? 0) + (visual?.height ?? window.innerHeight));
+      const above = Math.max(0, Math.floor(anchor.top - top - 4));
+      const below = Math.max(0, Math.floor(bottom - anchor.bottom - 4));
+      const desired = matchingTitles.length * 48 + 2;
+      const side = below >= desired || below >= above ? 'below' : 'above';
+      const height = anchor.bottom <= top || anchor.top >= bottom
+        ? 0 : Math.min(desired, side === 'below' ? below : above);
+      setSuggestionPosition(old => old.side === side && old.height === height ? old : { side, height });
+    };
+    update();
+    body.addEventListener('scroll', update, { passive: true });
+    window.addEventListener('resize', update);
+    window.visualViewport?.addEventListener('resize', update);
+    window.visualViewport?.addEventListener('scroll', update);
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null;
+    observer?.observe(field);
+    observer?.observe(body);
+    return () => {
+      observer?.disconnect();
+      body.removeEventListener('scroll', update);
+      window.removeEventListener('resize', update);
+      window.visualViewport?.removeEventListener('resize', update);
+      window.visualViewport?.removeEventListener('scroll', update);
+    };
+  }, [suggestionsOpen, matchingTitles.length, compact, viewport.available]);
+
+  useEffect(() => {
+    if (!popupVisible || activeSuggestion < 0) return;
+    const list = suggestionListRef.current;
+    const option = list?.children[activeSuggestion] as HTMLElement | undefined;
+    if (!list || !option) return;
+    if (option.offsetTop < list.scrollTop) list.scrollTop = option.offsetTop;
+    else if (option.offsetTop + option.offsetHeight > list.scrollTop + list.clientHeight) {
+      list.scrollTop = option.offsetTop + option.offsetHeight - list.clientHeight;
+    }
+  }, [activeSuggestion, popupVisible]);
+
   const today = date === getLocalDateInputValue();
   const localDate = date ? new Date(date + 'T12:00:00') : null;
   const dateLabel = today ? 'Today' : localDate && Number.isFinite(localDate.getTime())
@@ -244,8 +326,8 @@ export function TransactionEditor({
                 { value: 'income', label: 'Income' },
               ]}
             />
-            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 py-5">
-              <div className="min-w-0">
+            <div className={`grid grid-cols-[minmax(0,1fr)_minmax(0,42%)] items-center gap-2 py-5 ${type === 'income' ? 'min-[440px]:grid-cols-[minmax(0,1fr)_auto]' : ''}`}>
+              <div className={`min-w-0 [container-type:inline-size] ${!hideReportingTreatment && type === 'expense' ? 'row-span-2' : !hideReportingTreatment ? 'min-[440px]:row-span-2' : ''}`}>
                 <p className="text-xs font-medium text-on-surface-variant">Amount</p>
                 <button
                   type="button"
@@ -256,15 +338,15 @@ export function TransactionEditor({
                   aria-invalid={Boolean(errors.amount)}
                 >
                   <span className="shrink-0 font-headline text-xl font-semibold">{APP_CONFIG.currency}</span>
-                  <span className={`min-w-0 break-all font-headline font-extrabold leading-none tracking-[-0.045em] tabular-nums ${amount.length > 10 ? 'text-xl' : amount.length > 7 ? 'text-2xl' : amount.length > 5 ? 'text-[32px]' : 'text-[clamp(28px,10.5vw,44px)]'}`}>{amount}</span>
+                  <span data-entry-amount-digits className={`min-w-0 ${amount.length > 10 ? 'break-all' : 'whitespace-nowrap'} font-headline font-extrabold leading-none tracking-[-0.045em] tabular-nums ${amount.length > 10 ? 'text-lg' : amount.length > 7 ? 'text-[clamp(14px,12cqw,24px)]' : amount.length > 5 ? 'text-[clamp(16px,17cqw,32px)]' : 'text-[clamp(20px,23cqw,44px)]'}`}>{amount}</span>
                   <Pencil aria-hidden="true" className="h-3.5 w-3.5 shrink-0 self-center text-on-surface-variant" />
                 </button>
               </div>
-              <div className="flex max-w-full flex-col items-end">
-                <div className="relative flex min-h-12 items-center justify-end gap-1.5 rounded-lg px-1.5 focus-within:ring-2 focus-within:ring-primary/40">
+              <div className="flex min-w-0 justify-end">
+                <div className="relative flex min-h-12 max-w-full items-center justify-end gap-1.5 rounded-lg px-1.5 focus-within:ring-2 focus-within:ring-primary/40">
                   <CalendarDays aria-hidden="true" className="h-4 w-4 shrink-0 text-on-surface-variant"/>
-                  <span aria-hidden="true" className="text-sm font-semibold text-on-surface">{dateLabel}</span>
-                  <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 text-on-surface-variant"/>
+                  <span aria-hidden="true" className="min-w-0 truncate text-sm font-semibold text-on-surface">{dateLabel}</span>
+                  <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-on-surface-variant"/>
                   <input
                     disabled={busy}
                     id="transaction-date"
@@ -280,13 +362,13 @@ export function TransactionEditor({
                     onChange={(event) => { setDate(event.target.value); clearError?.('date'); }}
                   />
                 </div>
-                {!hideReportingTreatment && (
-                  <div data-tour-id="reporting-treatment" className="flex items-center justify-end">
-                    <ReportingTreatmentToggle value={reportingClass} type={type} onChange={setReportingClass} compact disabled={busy} />
-                    <ReportingTreatmentInfo compact />
-                  </div>
-                )}
               </div>
+              {!hideReportingTreatment && (
+                <div data-tour-id="reporting-treatment" className={`flex min-w-0 items-center justify-end ${type === 'income' ? 'col-span-2 min-[440px]:col-span-1' : ''}`}>
+                  <ReportingTreatmentToggle value={reportingClass} type={type} onChange={setReportingClass} compact disabled={busy} />
+                  <ReportingTreatmentInfo compact />
+                </div>
+              )}
             </div>
           </div>
           {errors.amount && <p role="alert" className="pb-2 text-xs font-medium text-tertiary">{errors.amount}</p>}
@@ -310,50 +392,100 @@ export function TransactionEditor({
               <label htmlFor="transaction-title" className="block text-xs font-semibold text-on-surface-variant">
                 Transaction title <span aria-hidden="true" className="text-primary">*</span>
               </label>
-              <input
-                ref={titleInputRef}
-                disabled={busy}
-                id="transaction-title"
-                aria-label="Transaction title"
-                required
-                enterKeyHint="done"
-                aria-invalid={Boolean(errors.title)}
-                aria-describedby={errors.title ? 'transaction-title-error' : undefined}
-                onFocus={() => setTitleFocused(true)}
-                onBlur={() => { if (viewport.height >= 600) setTitleFocused(false); }}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
-                    event.preventDefault();
-                    event.currentTarget.blur();
-                    setTitleFocused(false);
-                  }
-                }}
-                className="min-h-12 w-full rounded-lg border-0 bg-transparent px-0 font-headline text-lg font-semibold text-on-surface outline-none placeholder:font-normal placeholder:text-on-surface-variant focus-visible:ring-2 focus-visible:ring-primary/25"
-                placeholder="e.g. Weekly groceries"
-                value={title}
-                onChange={(event) => {
-                  setTitle(event.target.value);
-                  clearError?.('title');
-                }}
-              />
+              <div ref={titleFieldRef} className="relative">
+                {ghostSuffix && (
+                  <div aria-hidden="true" data-title-ghost className="pointer-events-none absolute inset-0 flex items-center overflow-hidden whitespace-pre px-0 font-headline text-lg font-semibold leading-7 text-on-surface-variant/70">
+                    <span className="invisible shrink-0 whitespace-pre">{title}</span><span className="shrink-0 whitespace-pre">{ghostSuffix}</span>
+                  </div>
+                )}
+                <input
+                  ref={titleInputRef}
+                  disabled={busy}
+                  id="transaction-title"
+                  aria-label="Transaction title"
+                  role={autocomplete ? 'combobox' : undefined}
+                  aria-autocomplete={autocomplete ? 'list' : undefined}
+                  aria-expanded={autocomplete ? popupVisible : undefined}
+                  aria-controls={popupVisible ? suggestionListId : undefined}
+                  aria-activedescendant={popupVisible && currentSuggestion ? `${suggestionListId}-${activeSuggestion}` : undefined}
+                  required
+                  autoComplete="off"
+                  enterKeyHint="done"
+                  aria-invalid={Boolean(errors.title)}
+                  aria-describedby={errors.title ? 'transaction-title-error' : undefined}
+                  onFocus={(event) => {
+                    setTitleFocused(true);
+                    setSuggestionsRequested(true);
+                    syncCaret(event.currentTarget);
+                  }}
+                  onBlur={() => {
+                    dismissSuggestions();
+                    if (viewport.height >= 600) setTitleFocused(false);
+                  }}
+                  onSelect={(event) => syncCaret(event.currentTarget)}
+                  onCompositionStart={() => setComposing(true)}
+                  onCompositionEnd={(event) => { setComposing(false); syncCaret(event.currentTarget); }}
+                  onKeyDown={(event) => {
+                    if (event.nativeEvent.isComposing || composing) return;
+                    if (event.key === 'Escape' && suggestionsOpen) {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      dismissSuggestions();
+                    } else if (popupVisible && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+                      event.preventDefault();
+                      const direction = event.key === 'ArrowDown' ? 1 : -1;
+                      setActiveSuggestion(index => index < 0
+                        ? (direction === 1 ? 0 : matchingTitles.length - 1)
+                        : (index + direction + matchingTitles.length) % matchingTitles.length);
+                    } else if (event.key === 'ArrowRight' && ghostSuffix &&
+                        event.currentTarget.selectionStart === title.length && event.currentTarget.selectionEnd === title.length) {
+                      event.preventDefault();
+                      acceptTitle(ghostTitle);
+                    } else if (event.key === 'Enter') {
+                      event.preventDefault();
+                      if (popupVisible && currentSuggestion) acceptTitle(currentSuggestion);
+                      else {
+                        dismissSuggestions();
+                        event.currentTarget.blur();
+                        setTitleFocused(false);
+                      }
+                    }
+                  }}
+                  className="relative min-h-12 w-full rounded-lg border-0 bg-transparent px-0 font-headline text-lg font-semibold leading-7 text-on-surface outline-none placeholder:font-normal placeholder:text-on-surface-variant focus-visible:ring-2 focus-visible:ring-primary/25"
+                  placeholder={titleHint || 'e.g. Weekly groceries'}
+                  value={title}
+                  onChange={(event) => {
+                    setTitle(event.target.value);
+                    clearError?.('title');
+                    setSuggestionsRequested(true);
+                    setActiveSuggestion(-1);
+                    syncCaret(event.currentTarget);
+                  }}
+                />
+                {popupVisible && (
+                  <div ref={suggestionListRef} id={suggestionListId} role="listbox" aria-label="Recent titles"
+                    data-title-overlay data-placement={suggestionPosition.side}
+                    className={`absolute inset-x-0 z-30 overflow-y-auto overscroll-contain rounded-xl border border-outline-variant/60 bg-surface-container-lowest shadow-lg ${suggestionPosition.side === 'above' ? 'bottom-full mb-1' : 'top-full mt-1'}`}
+                    style={{ maxHeight: suggestionPosition.height }}
+                  >
+                    {matchingTitles.map((suggestion, index) => (
+                      <button key={suggestion} id={`${suggestionListId}-${index}`} role="option" aria-selected={activeSuggestion === index}
+                        type="button" tabIndex={-1}
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => acceptTitle(suggestion)}
+                        className={`flex min-h-12 w-full items-center gap-2 px-3 text-left text-sm font-medium text-on-surface ${activeSuggestion === index ? 'bg-primary/10' : 'hover:bg-primary/5'}`}>
+                        <History className="h-4 w-4 shrink-0 text-on-surface-variant" aria-hidden="true"/>
+                        <span className="min-w-0 flex-1 truncate">{suggestion}</span>
+                        <ChevronRight className="h-4 w-4 shrink-0 text-on-surface-variant" aria-hidden="true"/>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
               {errors.title && (
                 <p id="transaction-title-error" role="alert" className="text-xs font-medium text-tertiary">{errors.title}</p>
               )}
             </div>
-            {titleSuggestions.length > 0 && (
-              <div role="group" aria-label="Recent titles" className="border-b border-outline-variant/45 py-2">
-                <p className="text-xs font-medium text-on-surface-variant">Suggested titles</p>
-                {titleSuggestions.map((suggestion) => (
-                  <button key={suggestion} type="button" disabled={busy}
-                    onPointerDown={(event) => { if (compact) event.preventDefault(); }}
-                    onClick={() => { setTitle(suggestion); clearError?.('title'); }}
-                    className="flex min-h-12 w-full items-center gap-2 rounded-lg text-left text-sm font-medium text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30">
-                    <History className="h-4 w-4 shrink-0 text-on-surface-variant" aria-hidden="true"/><span className="min-w-0 flex-1 truncate">{suggestion}</span><ChevronRight className="h-4 w-4 shrink-0 text-on-surface-variant" aria-hidden="true"/>
-                  </button>
-                ))}
-              </div>
-            )}
-
             <div className="pt-2">
               <CategoryPicker
                 disabled={busy}

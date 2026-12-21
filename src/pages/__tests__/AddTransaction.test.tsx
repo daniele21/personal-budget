@@ -83,7 +83,7 @@ describe('AddTransaction progressive disclosure', () => {
     const user = userEvent.setup();
     renderPage();
 
-    const titleInput = screen.getByRole('textbox', { name: 'Transaction title' });
+    const titleInput = screen.getByLabelText('Transaction title');
     expect(titleInput).toHaveAttribute('placeholder', 'e.g. Weekly groceries');
     expect(titleInput).toBeRequired();
     expect(titleInput).toHaveAccessibleName('Transaction title');
@@ -129,7 +129,7 @@ describe('AddTransaction progressive disclosure', () => {
     resize(800);
     try {
       renderPage();
-      const title = screen.getByRole('textbox', { name: 'Transaction title' });
+      const title = screen.getByLabelText('Transaction title');
       await user.type(title, 'Lunch');
       // jsdom does not expose a software keyboard; simulate the resized layout.
       resize(400);
@@ -153,13 +153,13 @@ describe('AddTransaction progressive disclosure', () => {
       categories: ['Food'], addCategory: vi.fn(), createManualTransactionVerified: save,
     });
     renderPage();
-    await user.type(screen.getByRole('textbox', { name: 'Transaction title' }), 'Lunch');
+    await user.type(screen.getByLabelText('Transaction title'), 'Lunch');
     await user.click(screen.getByRole('button', { name: /Edit amount/ }));
     await user.click(screen.getByRole('button', { name: '1' }));
     await user.click(screen.getByRole('button', { name: 'Confirm Amount' }));
     await user.click(screen.getByRole('button', { name: 'Save expense' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not save this transaction');
-    expect(screen.getByRole('textbox', { name: 'Transaction title' })).toHaveValue('Lunch');
+    expect(screen.getByLabelText('Transaction title')).toHaveValue('Lunch');
     expect(save).toHaveBeenCalledOnce();
     expect(screen.getByRole('button', { name: 'Save expense' })).toBeEnabled();
   });
@@ -175,13 +175,41 @@ describe('AddTransaction progressive disclosure', () => {
       addCategory: vi.fn(), createManualTransactionVerified: vi.fn(),
     });
     renderPage();
+    const title = screen.getByLabelText('Transaction title');
+    expect(title).toHaveAttribute('placeholder', 'Train ticket');
+    expect(title).toHaveValue('');
+    expect(screen.queryByRole('listbox', { name: 'Recent titles' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Save expense' }));
+    expect(title).toHaveValue('');
+    expect(title).toHaveAttribute('aria-invalid', 'true');
+    expect(mockUseApp().createManualTransactionVerified).not.toHaveBeenCalled();
     await user.click(within(screen.getByRole('group', { name: 'Recent categories' })).getByRole('button', { name: 'Travel' }));
     expect(screen.getByRole('button', { name: /Category: Travel/i })).toBeInTheDocument();
-    await user.type(screen.getByRole('textbox', { name: 'Transaction title' }), 'Tr');
-    const titles = screen.getByRole('group', { name: 'Recent titles' });
-    expect(within(titles).queryByRole('button', { name: 'Train old' })).not.toBeInTheDocument();
-    await user.click(within(titles).getByRole('button', { name: 'Train ticket' }));
-    expect(screen.getByRole('textbox', { name: 'Transaction title' })).toHaveValue('Train ticket');
+    await user.type(title, 'Tr');
+    expect(title).toHaveValue('Tr');
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('listbox', { name: 'Recent titles' })).not.toBeInTheDocument();
+    expect(title).toHaveValue('Tr');
+    await user.type(title, 'a');
+    const titles = screen.getByRole('listbox', { name: 'Recent titles' });
+    expect(within(titles).queryByRole('option', { name: 'Train old' })).not.toBeInTheDocument();
+    await user.click(within(titles).getByRole('option', { name: 'Train ticket' }));
+    expect(screen.queryByRole('listbox', { name: 'Recent titles' })).not.toBeInTheDocument();
+    expect(title).toHaveValue('Train ticket');
+    await user.clear(title);
+    await user.type(title, 'Tr');
+    await user.keyboard('{ArrowDown}{Enter}');
+    expect(title).toHaveValue('Train ticket');
+    await user.clear(title);
+    await user.type(title, 'Tr');
+    await user.keyboard('{ArrowRight}');
+    expect(title).toHaveValue('Train ticket');
+    await user.clear(title);
+    await user.type(title, 'Tr');
+    await user.tab();
+    expect(screen.queryByRole('listbox', { name: 'Recent titles' })).not.toBeInTheDocument();
+    expect(title).toHaveValue('Tr');
+    expect(screen.getByRole('button', { name: /Category: Travel/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Edit amount, currently.*0.00/ })).toBeInTheDocument();
   });
 

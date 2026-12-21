@@ -35,7 +35,7 @@ async function prepare(page: Page, width: number, dark = false) {
   await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: dark ? 'dark' : 'light' });
   await seedImportWorkspace(page, fixture, dark);
   await page.goto('/add');
-  await expect(page.getByRole('textbox', { name: 'Transaction title' })).toBeVisible();
+  await expect(page.getByLabel('Transaction title')).toBeVisible();
   await expect(page.locator('form[data-entry-density]')).toHaveAttribute('data-entry-density', 'normal');
   await expect(page.locator('form[data-entry-density]').locator('..')).toHaveCSS('opacity', '1');
   await expectNoOverflow(page);
@@ -57,9 +57,22 @@ test.describe('Adaptive Quick Entry visual evidence (synthetic data)', () => {
       await capture(page, info, `02-keypad-${width}`);
       await keypad.getByRole('button', { name: 'Confirm Amount' }).click();
       await expect(amount).toHaveAccessibleName(/24\.50/);
-      const title = page.getByRole('textbox', { name: 'Transaction title' });
+      const title = page.getByLabel('Transaction title');
+      const categoryControl = page.getByRole('button', { name: /Category: / });
+      const categoryTop = (await categoryControl.boundingBox())!.y;
+      await title.fill('Su');
+      const list = page.getByRole('listbox', { name: 'Recent titles' });
+      await expect(list).toBeVisible();
+      await expect(page.locator('[data-title-ghost]')).toBeVisible();
+      await expect(title).toHaveValue('Su');
+      await expect.poll(async () => Math.abs((await categoryControl.boundingBox())!.y - categoryTop)).toBeLessThan(2);
+      if (width === 390) await capture(page, info, '12-title-overlay-390');
+      await title.press('Escape');
+      await expect(list).toBeHidden();
+      await expect(page.locator('[data-title-ghost]')).toHaveCount(0);
       await title.fill('Supermarket');
       await title.press('Enter');
+      await expect(list).toBeHidden();
       await page.getByRole('button', { name: 'Groceries', exact: true }).click();
       await expect(page.getByRole('button', { name: /Category: Groceries/ })).toBeVisible();
       await capture(page, info, `03-ready-${width}`);
@@ -75,7 +88,7 @@ test.describe('Adaptive Quick Entry visual evidence (synthetic data)', () => {
         await expect(title).toBeFocused();
         await expect(page.locator('form[data-entry-density]')).toHaveAttribute('data-entry-density', 'focused');
         await expectFooterAtBottom(page);
-        const suggestion = page.getByRole('button', { name: 'Supermarket weekly', exact: true });
+        const suggestion = page.getByRole('option', { name: 'Supermarket weekly', exact: true });
         await expect(suggestion).toBeInViewport({ ratio: 1 });
         await expect(title).toBeInViewport({ ratio: 1 });
         await expect(save).toBeInViewport({ ratio: 1 });
@@ -108,7 +121,32 @@ test.describe('Adaptive Quick Entry visual evidence (synthetic data)', () => {
     await page.getByRole('button', { name: 'Income', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Mark as refund' })).toBeVisible();
     await expectNoOverflow(page);
+    await expect.poll(() => page.locator('[data-entry-amount-digits]').evaluate(element => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      const rects = Array.from(range.getClientRects());
+      const amountBounds = element.closest('button')!.getBoundingClientRect();
+      return rects.length === 1 && rects[0].right <= amountBounds.right + 1;
+    })).toBe(true);
     await capture(page, info, '11-income-320');
+  });
+
+  test('accepts a contextual title by touch without filling unrelated fields @mobile', async ({ page }, info) => {
+    await prepare(page, 390);
+    const title = page.getByLabel('Transaction title');
+    await expect(title).toHaveValue('');
+    await expect(page.getByRole('listbox', { name: 'Recent titles' })).toHaveCount(0);
+    const category = page.getByRole('button', { name: /Category: / });
+    const categoryBefore = await category.getAttribute('aria-label');
+    await title.fill('Su');
+    const option = page.getByRole('option', { name: 'Supermarket weekly', exact: true });
+    await expect(option).toBeVisible();
+    if (info.project.name.startsWith('mobile')) await option.tap();
+    else await option.click();
+    await expect(title).toHaveValue('Supermarket weekly');
+    await expect(page.getByRole('listbox', { name: 'Recent titles' })).toHaveCount(0);
+    await expect(category).toHaveAttribute('aria-label', categoryBefore!);
+    await expect(page.getByRole('button', { name: /Edit amount, currently.*0.00/ })).toBeVisible();
   });
 
   test('captures dark mode and both income treatment choices at 390px', async ({ page }, info) => {

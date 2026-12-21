@@ -4,7 +4,7 @@ import type { Transaction } from '../types';
 export function getEntrySuggestions(
   transactions: readonly Transaction[], activeCategories: readonly string[],
   type: Transaction['type'], title: string,
-): { categories: string[]; titles: string[] } {
+): { categories: string[]; titles: string[]; titleHint: string } {
   const active = new Set(activeCategories);
   const recent = transactions.filter((tx) => tx.type === type && !tx.sourceRecurringId && active.has(tx.category))
     .sort((a, b) => b.date.localeCompare(a.date));
@@ -22,5 +22,6 @@ export function getEntrySuggestions(
       if (titles.length === 3) break;
     }
   }
-  return { categories, titles };
+  const titleHint = recent.find(tx => tx.title.trim())?.title.trim() ?? '';
+  return { categories, titles, titleHint };
 }
