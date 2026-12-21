@@ -12,7 +12,7 @@ interface CategoryPickerProps {
   onAddCategory?: (name: string) => void;
   label?: string;
   disabled?: boolean;
-  density?: 'default' | 'compact' | 'entry';
+  density?: 'default' | 'compact' | 'entry' | 'review';
   requiredSelection?: boolean;
 }
 
@@ -76,12 +76,14 @@ export const CategoryPicker = ({
           disabled={disabled}
           className={cn(
             'flex w-full items-center text-left transition-all focus:outline-none focus:ring-2 focus:ring-primary disabled:cursor-not-allowed disabled:opacity-60',
-            density === 'entry'
+            density === 'review'
+              ? 'min-h-12 gap-2.5 rounded-lg bg-transparent py-2 hover:bg-primary/5'
+              : density === 'entry'
               ? 'min-h-12 gap-3 rounded-lg bg-transparent py-2 hover:bg-primary/5'
               : density === 'compact'
               ? 'h-full min-h-16 gap-2.5 rounded-none bg-transparent px-3.5 py-3 hover:bg-primary/5 disabled:hover:bg-transparent'
               : 'gap-3 rounded-2xl bg-surface-container-high px-4 py-3 hover:bg-surface-container-low disabled:hover:bg-surface-container-high',
-            needsSelection && 'bg-accent-amber/10 ring-2 ring-inset ring-accent-amber/35 hover:bg-accent-amber/15',
+            needsSelection && density !== 'review' && 'bg-accent-amber/10 ring-2 ring-inset ring-accent-amber/35 hover:bg-accent-amber/15',
           )}
           aria-haspopup="listbox"
           aria-expanded={isOpen}
@@ -89,7 +91,9 @@ export const CategoryPicker = ({
         >
           <div className={cn(
             'flex flex-shrink-0 items-center justify-center',
-            density === 'entry'
+            density === 'review'
+              ? cn('h-9 w-9 rounded-lg bg-primary/8 text-primary', needsSelection && 'bg-accent-amber/15')
+              : density === 'entry'
               ? cn('h-10 w-10 rounded-xl bg-primary/8 text-primary', needsSelection && 'bg-accent-amber/15 text-on-surface')
               : density === 'compact'
               ? cn(
@@ -112,10 +116,10 @@ export const CategoryPicker = ({
           </div>
           <div className="min-w-0 flex-1">
             {density !== 'default' && (
-              <p className={cn("mb-0.5 flex items-center gap-1.5 text-on-surface-variant", density === "entry" ? "text-xs font-medium" : "text-micro font-bold")}>
+              <p className={cn("mb-0.5 flex items-center gap-1.5 text-on-surface-variant", density === "entry" || density === "review" ? "text-xs font-medium" : "text-micro font-bold")}>
                 <span>{label}</span>
                 {needsSelection && (
-                  <span className="rounded-full bg-accent-amber/20 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wide text-on-surface">
+                  <span className={density === "review" ? "aura-warning-text text-xs font-medium" : "rounded-full bg-accent-amber/20 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wide text-on-surface"}>
                     Required
                   </span>
                 )}
@@ -124,6 +128,7 @@ export const CategoryPicker = ({
             <p className={cn(
               'truncate font-bold text-on-surface',
               density === 'entry' ? 'text-base font-semibold' : density === 'compact' ? 'text-xs' : 'text-sm',
+              density === 'review' && needsSelection && 'aura-warning-text',
             )}>
               {selectedCategory || 'Choose category'}
             </p>

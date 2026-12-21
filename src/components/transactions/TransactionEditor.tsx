@@ -50,6 +50,7 @@ interface TransactionEditorProps {
   preferenceSection?: SectionPreferenceId;
   allowNotesAndReceipt?: boolean;
   typeLocked?: boolean;
+  presentation?: 'manual' | 'detected';
   busy?: boolean;
   submitDisabled?: boolean;
   saveError?: string | null;
@@ -94,6 +95,7 @@ export function TransactionEditor({
   preferenceSection = 'entry.more-options',
   allowNotesAndReceipt = true,
   typeLocked = false,
+  presentation = 'manual',
   busy = false,
   submitDisabled = false,
   saveError,
@@ -108,6 +110,7 @@ export function TransactionEditor({
   categoryHint,
 }: TransactionEditorProps) {
   const { toast } = useToast();
+  const detected = presentation === 'detected';
   const [isKeypadOpen, setIsKeypadOpen] = useState(false);
   const [preferredMoreOptionsOpen, setIsMoreOptionsOpen] = useSectionPreference(
     preferenceUserId, preferenceSection, initialMoreOptionsOpen,
@@ -290,6 +293,7 @@ export function TransactionEditor({
         }}
         className="flex min-h-0 flex-1 flex-col"
         data-entry-density={compact ? 'focused' : 'normal'}
+        data-entry-presentation={presentation}
       >
         <div ref={bodyRef} data-entry-scroll className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-1 pb-3 scroll-pb-3">
         {context}
@@ -297,7 +301,7 @@ export function TransactionEditor({
           aria-label={`${typeLabel} amount entry`}
           data-tour-id="add-entry"
           data-transaction-type={type}
-          className="aura-entry-hero mb-2 rounded-2xl px-3"
+          className={detected ? "aura-detected-amount mb-3 rounded-xl px-3" : "aura-entry-hero mb-2 rounded-2xl px-3"}
         >
           {compact && (
             <div className="flex min-h-14 items-center justify-between gap-2 py-1">
@@ -316,11 +320,11 @@ export function TransactionEditor({
             </div>
           )}
           <div hidden={compact} className="pt-2">
-            <SegmentedControl
+            {!typeLocked && <SegmentedControl
               value={type}
               onChange={setType}
-              disabled={typeLocked || busy}
-              ariaLabel={typeLocked ? 'Transaction type, detected payments are expenses' : 'Transaction type'}
+              disabled={busy}
+              ariaLabel="Transaction type"
               tone={type === 'income' ? 'positive' : 'primary'}
               className="w-full border-0 bg-surface-container-high/65"
               optionClassName="min-h-12 text-sm font-semibold"
@@ -328,10 +332,10 @@ export function TransactionEditor({
                 { value: 'expense', label: 'Expense' },
                 { value: 'income', label: 'Income' },
               ]}
-            />
-            <div className={`grid grid-cols-[minmax(0,1fr)_minmax(0,42%)] items-center gap-2 py-2 ${type === 'income' ? 'min-[440px]:grid-cols-[minmax(0,1fr)_auto]' : ''}`}>
+            />}
+            <div className={`grid grid-cols-[minmax(0,1fr)_minmax(0,42%)] items-center gap-2 ${detected ? 'pb-2 pt-0' : 'py-2'} ${type === 'income' ? 'min-[440px]:grid-cols-[minmax(0,1fr)_auto]' : ''}`}>
               <div className={`min-w-0 [container-type:inline-size] ${!hideReportingTreatment && type === 'expense' ? 'row-span-2' : !hideReportingTreatment ? 'min-[440px]:row-span-2' : ''}`}>
-                <p className="text-xs font-medium text-on-surface-variant">Amount</p>
+                <p className="text-xs font-medium text-on-surface-variant">{typeLocked ? typeLabel : 'Amount'}</p>
                 <button
                   type="button"
                   disabled={busy}
@@ -390,7 +394,7 @@ export function TransactionEditor({
         {recurringNotice}
 
         <div>
-          <div data-tour-id="add-details" className="aura-summary-surface aura-card-tone-primary mb-2 rounded-2xl px-3 pb-1">
+          <div data-tour-id="add-details" className={detected ? "mb-3 px-1" : "aura-summary-surface aura-card-tone-primary mb-2 rounded-2xl px-3 pb-1"}>
             <div className="border-b border-outline-variant/45 py-2 focus-within:border-primary/60">
               <label htmlFor="transaction-title" className="block text-xs font-semibold text-on-surface-variant">
                 Transaction title <span aria-hidden="true" className="text-primary">*</span>
@@ -454,7 +458,7 @@ export function TransactionEditor({
                       }
                     }
                   }}
-                  className="relative min-h-12 w-full rounded-lg border-0 bg-transparent px-0 font-headline text-lg font-semibold leading-7 text-on-surface outline-none placeholder:font-normal placeholder:text-on-surface-variant focus-visible:ring-2 focus-visible:ring-primary/25"
+                  className={`relative min-h-12 w-full rounded-lg border-0 bg-transparent px-0 font-headline ${detected ? 'text-base font-medium' : 'text-lg font-semibold'} leading-7 text-on-surface outline-none placeholder:font-normal placeholder:text-on-surface-variant focus-visible:ring-2 focus-visible:ring-primary/25`}
                   placeholder={titleHint || 'e.g. Weekly groceries'}
                   value={title}
                   onChange={(event) => {
@@ -494,7 +498,7 @@ export function TransactionEditor({
                 disabled={busy}
                 categories={categories}
                 value={category}
-                density="entry"
+                density={detected ? "review" : "entry"}
                 onChange={(value) => {
                   setCategory(value);
                   clearError?.('category');
@@ -521,13 +525,13 @@ export function TransactionEditor({
               </p>
             )}
             {!errors.category && categorySelectionRequired && categoryHint && (
-              <p className="px-1 text-xs font-bold text-on-surface-variant">
+              <p className="px-1 text-xs font-medium text-on-surface-variant">
                 {categoryHint}
               </p>
             )}
           </div>
 
-          <section data-tour-id="add-more-options" hidden={compact} className="aura-summary-surface aura-card-tone-neutral rounded-2xl px-3">
+          <section data-tour-id="add-more-options" hidden={compact} className={detected ? "rounded-xl bg-surface-container-low px-3" : "aura-summary-surface aura-card-tone-neutral rounded-2xl px-3"}>
             <button type="button" aria-expanded={isMoreOptionsOpen} aria-controls={moreOptionsId}
               onClick={() => { if (!errors.paymentMethod) setIsMoreOptionsOpen(!preferredMoreOptionsOpen); }}
               aria-disabled={Boolean(errors.paymentMethod)}
@@ -542,12 +546,12 @@ export function TransactionEditor({
             <div id={moreOptionsId} hidden={!isMoreOptionsOpen}>
             {isMoreOptionsOpen && (
               <div className="space-y-3 pb-3">
-                <div className="flex flex-col gap-1 rounded-xl bg-surface-container-low p-3">
+                <div className={detected ? "flex items-center justify-between gap-2 border-t border-outline-variant/30 py-2" : "flex flex-col gap-1 rounded-xl bg-surface-container-low p-3"}>
                   <label htmlFor="transaction-payment-method" className="text-micro font-bold text-on-surface-variant">Payment method</label>
                   <select
                     id="transaction-payment-method"
                     aria-invalid={Boolean(errors.paymentMethod)}
-                    className="w-full appearance-none border-0 bg-transparent p-0 font-headline text-xs font-bold text-primary focus:ring-0"
+                    className={detected ? "min-h-12 min-w-0 max-w-[60%] rounded-lg border-0 bg-transparent px-1 text-sm font-medium text-primary focus-visible:ring-2 focus-visible:ring-primary/40" : "w-full appearance-none border-0 bg-transparent p-0 font-headline text-xs font-bold text-primary focus:ring-0"}
                     value={paymentMethod}
                     onChange={(event) => {
                       setPaymentMethod(event.target.value);

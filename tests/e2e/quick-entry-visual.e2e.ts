@@ -162,23 +162,44 @@ test.describe('Adaptive Quick Entry visual evidence (synthetic data)', () => {
     await capture(page, info, '08-dark-income-refund-390');
   });
 
-  test('captures detected payment review with synthetic runtime at 390px', async ({ page }, info) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.emulateMedia({ reducedMotion: 'reduce' });
-    await seedImportWorkspace(page, fixture);
-    await page.goto('/payment-detection');
-    await page.getByRole('button', { name: /Review Supermercato Verde for/ }).click();
-    const review = page.getByRole('dialog', { name: 'Add transaction' });
-    await expect(review).toBeVisible();
-    await expect(review.getByRole('textbox', { name: 'Transaction title' })).toHaveValue('Supermercato Verde');
-    await expect(review.getByRole('group', { name: 'Transaction type, detected payments are expenses' })).toHaveAttribute('aria-disabled', 'true');
-    await expect(review.locator('form[data-entry-density]').locator('..')).toHaveCSS('opacity', '1');
-    await capture(page, info, '09-detected-payment-top-390');
-    await review.locator('[data-entry-scroll]').evaluate(element => { element.scrollTop = element.scrollHeight; });
-    await capture(page, info, '10-detected-payment-save-390');
-    await review.getByRole('button', { name: 'Close detected transaction review' }).click();
-    await expect(review).toBeHidden();
-  });
+  for (const { width, dark } of [{ width: 320, dark: false }, { width: 390, dark: false }, { width: 390, dark: true }, { width: 430, dark: false }]) {
+    test(`captures detected payment review at ${width}px (${dark ? 'dark' : 'light'})${width === 390 && !dark ? ' @mobile' : ''}`, async ({ page }, info) => {
+      await page.setViewportSize({ width, height: 760 });
+      await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: dark ? 'dark' : 'light' });
+      await seedImportWorkspace(page, fixture, dark);
+      await page.goto('/payment-detection');
+      await page.getByRole('button', { name: /Review Supermercato Verde for/ }).click();
+      const review = page.getByRole('dialog', { name: 'Add transaction' });
+      await expect(review).toBeVisible();
+      await expect(review.getByRole('textbox', { name: 'Transaction title' })).toHaveValue('Supermercato Verde');
+      await expect(review.getByRole('button', { name: 'Income', exact: true })).toHaveCount(0);
+      await expect(review.getByText('Expense', { exact: true })).toBeVisible();
+      await expect(review.getByRole('button', { name: /More options/ })).toHaveAttribute('aria-expanded', 'false');
+      await expect(review.getByRole('button', { name: 'Review the detected details' })).toHaveAttribute('aria-expanded', 'false');
+      await expect(review.getByRole('button', { name: /Category: / })).toBeInViewport({ ratio: 1 });
+      await expect(review.getByRole('button', { name: 'Save transaction' })).toBeInViewport({ ratio: 1 });
+      await expectNoOverflow(page);
+      await expect(review.locator('form[data-entry-density]').locator('..')).toHaveCSS('opacity', '1');
+      const amount = review.getByRole('region', { name: 'Expense amount entry' });
+      await expect(amount).toHaveClass(/aura-detected-amount/);
+      await expect.poll(async () => (await amount.boundingBox())!.height).toBeLessThan(160);
+      await expect(review.getByRole('button', { name: 'Ignore detected payment' })).toBeInViewport({ ratio: 1 });
+      if (dark) await expect(page.locator('html')).toHaveClass(/dark/);
+      await capture(page, info, `09-detected-review-${width}-${dark ? 'dark' : 'light'}`);
+      const more = review.getByRole('button', { name: /More options/ });
+      await more.click();
+      await expect(review.getByLabel('Payment method')).toBeVisible();
+      await capture(page, info, `10-detected-options-${width}-${dark ? 'dark' : 'light'}`);
+      await review.getByRole('button', { name: 'Close detected transaction review' }).click();
+      await expect(review).toBeHidden();
+      await page.reload();
+      await page.getByRole('button', { name: /Review Supermercato Verde for/ }).click();
+      await expect(more).toHaveAttribute('aria-expanded', 'true');
+      await more.click();
+      await expect(more).toHaveAttribute('aria-expanded', 'false');
+      await review.getByRole('button', { name: 'Close detected transaction review' }).click();
+    });
+  }
 });
 
 test('remembers compact Home and entry sections across reloads @mobile', async ({ page }, info) => {
