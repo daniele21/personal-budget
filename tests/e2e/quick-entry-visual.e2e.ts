@@ -180,3 +180,35 @@ test.describe('Adaptive Quick Entry visual evidence (synthetic data)', () => {
     await expect(review).toBeHidden();
   });
 });
+
+test('remembers compact Home and entry sections across reloads @mobile', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await seedImportWorkspace(page, [
+    syntheticTransaction('home-budget', { date: new Date().toISOString(), amount: 150, category: 'Food' }),
+  ], false, { budgets: [{ category: 'Food', limit: 100, spent: 0, currency: 'EUR' }], monthlyBudget: 300 });
+  await page.goto('/');
+  const budget = page.getByRole('button', { name: /Budgets to watch/ });
+  await expect(budget).toHaveAttribute('aria-expanded', 'true');
+  await expect(budget).toContainText('€50.00');
+  await capture(page, info, 'home-expanded');
+  await budget.click();
+  await expect(budget).toHaveAttribute('aria-expanded', 'false');
+  await page.reload();
+  await expect(budget).toHaveAttribute('aria-expanded', 'false');
+  await expect(budget).toContainText('over budget');
+  await expectNoOverflow(page);
+  await capture(page, info, 'home-collapsed');
+  await page.goto('/add');
+  const more = page.getByRole('button', { name: /More options/ });
+  await expect(more).toHaveAttribute('aria-expanded', 'false');
+  await more.click();
+  await page.reload();
+  await expect(more).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByLabel('Payment method')).toBeVisible();
+  await more.click();
+  await page.reload();
+  await expect(more).toHaveAttribute('aria-expanded', 'false');
+  await page.goto('/');
+  await expect(budget).toHaveAttribute('aria-expanded', 'false');
+});

@@ -652,3 +652,30 @@
   padding: 0.875rem;
   box-shadow: var(--aura-control-shadow);
 }
+
+/* Compact semantic surfaces: theme tokens retain light/dark parity. */
+.aura-summary-surface {
+  background: color-mix(in srgb, var(--color-surface-container-lowest) 86%, var(--aura-tone));
+  border: 1px solid color-mix(in srgb, var(--aura-tone) 22%, transparent);
+}
+.aura-summary-surface .text-on-surface-variant {
+  color: color-mix(in srgb, var(--color-on-surface-variant) 72%, var(--color-on-surface));
+}
+.aura-summary-accent { color: var(--aura-tone); }
+.aura-card-tone-neutral .aura-summary-accent { color: var(--color-primary); }
+.aura-card-tone-warning .aura-summary-accent,
+.aura-warning-text { color: color-mix(in srgb, var(--color-accent-amber) 40%, var(--color-on-surface)); }
+.aura-entry-hero {
+  background: linear-gradient(135deg, var(--color-inverse-surface), var(--color-inverse-surface-strong));
+  color: var(--color-inverse-on-surface);
+  --color-primary: var(--color-inverse-on-surface);
+  --color-on-primary: var(--color-inverse-surface);
+  --color-on-surface: var(--color-inverse-on-surface);
+  --color-on-surface-variant: var(--color-inverse-on-surface-variant);
+  --color-secondary: var(--color-inverse-positive);
+  --color-tertiary: var(--color-inverse-danger);
+  --color-accent-amber: var(--color-inverse-warning);
+  --color-surface: var(--color-inverse-surface);
+  --color-surface-container-high: var(--color-inverse-surface);
+  --color-outline-variant: var(--color-inverse-on-surface-variant);
+}

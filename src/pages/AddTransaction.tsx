@@ -13,7 +13,7 @@ export const AddTransaction = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { toast } = useToast();
-  const { transactions, setTransactions, recurring, setRecurring, categories, addCategory, createManualTransactionVerified } = useApp();
+  const { user, transactions, setTransactions, recurring, setRecurring, categories, addCategory, createManualTransactionVerified } = useApp();
   const [amount, setAmount] = useState('0.00');
   const [type, setType] = useState<'expense' | 'income'>('expense');
   const [category, setCategory] = useState(categories[0]);
@@ -178,6 +178,7 @@ export const AddTransaction = () => {
 
   return (
     <TransactionEditor
+      preferenceUserId={user?.id}
       amount={amount}
       setAmount={setAmount}
       type={type}

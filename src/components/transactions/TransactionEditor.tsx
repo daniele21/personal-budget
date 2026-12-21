@@ -9,6 +9,7 @@ import { NumericKeypadModal } from '../NumericKeypadModal';
 import { ReportingTreatmentToggle } from '../ExtraFlagToggle';
 import { ReportingTreatmentInfo } from '../ReportingTreatmentInfo';
 import { useToast } from '../Toast';
+import { useSectionPreference, type SectionPreferenceId } from '../../hooks/useSectionPreference';
 import { getLocalDateInputValue } from '../../utils/dates';
 
 export interface TransactionEditorErrors {
@@ -45,6 +46,8 @@ interface TransactionEditorProps {
   errors?: TransactionEditorErrors;
   clearError?: (field: keyof TransactionEditorErrors) => void;
   initialMoreOptionsOpen?: boolean;
+  preferenceUserId?: string;
+  preferenceSection?: SectionPreferenceId;
   allowNotesAndReceipt?: boolean;
   typeLocked?: boolean;
   busy?: boolean;
@@ -87,6 +90,8 @@ export function TransactionEditor({
   errors = {},
   clearError,
   initialMoreOptionsOpen = false,
+  preferenceUserId,
+  preferenceSection = 'entry.more-options',
   allowNotesAndReceipt = true,
   typeLocked = false,
   busy = false,
@@ -104,9 +109,11 @@ export function TransactionEditor({
 }: TransactionEditorProps) {
   const { toast } = useToast();
   const [isKeypadOpen, setIsKeypadOpen] = useState(false);
-  const [isMoreOptionsOpen, setIsMoreOptionsOpen] = useState(
-    initialMoreOptionsOpen,
+  const [preferredMoreOptionsOpen, setIsMoreOptionsOpen] = useSectionPreference(
+    preferenceUserId, preferenceSection, initialMoreOptionsOpen,
   );
+  const isMoreOptionsOpen = Boolean(errors.paymentMethod) || preferredMoreOptionsOpen;
+  const moreOptionsId = useId();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
   const editorRef = useRef<HTMLDivElement>(null);
@@ -250,10 +257,6 @@ export function TransactionEditor({
   ].join(' · ');
 
   useEffect(() => {
-    if (initialMoreOptionsOpen || errors.paymentMethod) setIsMoreOptionsOpen(true);
-  }, [initialMoreOptionsOpen, errors.paymentMethod]);
-
-  useEffect(() => {
     if (errors.title) titleInputRef.current?.focus();
   }, [errors.title]);
 
@@ -294,7 +297,7 @@ export function TransactionEditor({
           aria-label={`${typeLabel} amount entry`}
           data-tour-id="add-entry"
           data-transaction-type={type}
-          className="border-b border-outline-variant/45"
+          className="aura-entry-hero mb-2 rounded-2xl px-3"
         >
           {compact && (
             <div className="flex min-h-14 items-center justify-between gap-2 py-1">
@@ -326,7 +329,7 @@ export function TransactionEditor({
                 { value: 'income', label: 'Income' },
               ]}
             />
-            <div className={`grid grid-cols-[minmax(0,1fr)_minmax(0,42%)] items-center gap-2 py-5 ${type === 'income' ? 'min-[440px]:grid-cols-[minmax(0,1fr)_auto]' : ''}`}>
+            <div className={`grid grid-cols-[minmax(0,1fr)_minmax(0,42%)] items-center gap-2 py-2 ${type === 'income' ? 'min-[440px]:grid-cols-[minmax(0,1fr)_auto]' : ''}`}>
               <div className={`min-w-0 [container-type:inline-size] ${!hideReportingTreatment && type === 'expense' ? 'row-span-2' : !hideReportingTreatment ? 'min-[440px]:row-span-2' : ''}`}>
                 <p className="text-xs font-medium text-on-surface-variant">Amount</p>
                 <button
@@ -387,8 +390,8 @@ export function TransactionEditor({
         {recurringNotice}
 
         <div>
-          <div data-tour-id="add-details">
-            <div className="border-b border-outline-variant/45 py-3 focus-within:border-primary/60">
+          <div data-tour-id="add-details" className="aura-summary-surface aura-card-tone-primary mb-2 rounded-2xl px-3 pb-1">
+            <div className="border-b border-outline-variant/45 py-2 focus-within:border-primary/60">
               <label htmlFor="transaction-title" className="block text-xs font-semibold text-on-surface-variant">
                 Transaction title <span aria-hidden="true" className="text-primary">*</span>
               </label>
@@ -524,10 +527,11 @@ export function TransactionEditor({
             )}
           </div>
 
-          <section data-tour-id="add-more-options" hidden={compact} className="border-t border-outline-variant/45">
-            <button type="button" aria-expanded={isMoreOptionsOpen} aria-controls="more-options-accordion"
-              onClick={() => setIsMoreOptionsOpen(!isMoreOptionsOpen)}
-              className="flex min-h-16 w-full items-center gap-3 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30">
+          <section data-tour-id="add-more-options" hidden={compact} className="aura-summary-surface aura-card-tone-neutral rounded-2xl px-3">
+            <button type="button" aria-expanded={isMoreOptionsOpen} aria-controls={moreOptionsId}
+              onClick={() => { if (!errors.paymentMethod) setIsMoreOptionsOpen(!preferredMoreOptionsOpen); }}
+              aria-disabled={Boolean(errors.paymentMethod)}
+              className="flex min-h-12 w-full items-center gap-3 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30">
               <SlidersHorizontal className="h-5 w-5 shrink-0 text-on-surface-variant" aria-hidden="true"/>
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-semibold text-on-surface">More options</span>
@@ -535,8 +539,9 @@ export function TransactionEditor({
               </span>
               <ChevronDown className={`h-4 w-4 shrink-0 text-on-surface-variant ${isMoreOptionsOpen ? 'rotate-180' : ''}`} aria-hidden="true"/>
             </button>
+            <div id={moreOptionsId} hidden={!isMoreOptionsOpen}>
             {isMoreOptionsOpen && (
-              <div id="more-options-accordion" className="space-y-4 pb-3">
+              <div className="space-y-3 pb-3">
                 <div className="flex flex-col gap-1 rounded-xl bg-surface-container-low p-3">
                   <label htmlFor="transaction-payment-method" className="text-micro font-bold text-on-surface-variant">Payment method</label>
                   <select
@@ -608,6 +613,7 @@ export function TransactionEditor({
                 )}
               </div>
             )}
+            </div>
           </section>
         </div>
 
