@@ -395,7 +395,8 @@ describe('Android security configuration', () => {
       'android/app/src/main/java/com/staituned/aura/paymentdetection/events/PaymentCandidateEventBus.kt',
     );
     const plugin = readProjectFile('android/app/src/main/java/com/staituned/aura/PaymentDetectionPrivacyPlugin.kt');
-    expect(channel).toContain('Context.RECEIVER_NOT_EXPORTED');
+    expect(channel).toContain('ContextCompat.registerReceiver(app, receiver, IntentFilter(action(app)), ContextCompat.RECEIVER_NOT_EXPORTED)');
+    expect(channel).not.toMatch(/\b(?:ContextCompat|Context)\.RECEIVER_EXPORTED\b/);
     expect(channel).toContain('Intent(action(app)).setPackage(app.packageName)');
     expect(channel).toContain('Application.getProcessName() == app.packageName');
     expect(channel).toContain('pending.compareAndSet(false, true)');

@@ -2,6 +2,7 @@ package com.staituned.aura.paymentdetection.ipc
 
 import android.os.Bundle
 import android.os.SharedMemory
+import androidx.core.os.BundleCompat
 import android.system.OsConstants
 import com.staituned.aura.paymentdetection.data.AcceptanceRecoveryResult
 import com.staituned.aura.paymentdetection.data.CandidatePayload
@@ -36,7 +37,7 @@ internal object PaymentDetectorResponseProbe {
         reply: (String) -> Bundle,
     ): Bundle = try {
         val request = requireNotNull(extras)
-        val memory = requireNotNull(request.getParcelable("payload", SharedMemory::class.java))
+        val memory = requireNotNull(BundleCompat.getParcelable(request, "payload", SharedMemory::class.java))
         memory.use {
             if (arg != null || request.keySet() != setOf("version", "payload") ||
                 request.getInt("version", -1) != VERSION || memory.size !in 8..MAX_BYTES
