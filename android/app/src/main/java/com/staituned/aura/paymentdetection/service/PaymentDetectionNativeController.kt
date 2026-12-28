@@ -1,8 +1,7 @@
 package com.staituned.aura.paymentdetection.service
 
-import android.Manifest
 import android.content.Context
-import android.content.pm.PackageManager
+import com.staituned.aura.AuraNotificationAccess
 import com.staituned.aura.paymentdetection.data.NativePurgeReason
 import com.staituned.aura.paymentdetection.data.PaymentCandidateRepository
 import com.staituned.aura.paymentdetection.data.PaymentDetectionPrivacyStore
@@ -117,8 +116,7 @@ internal class PaymentDetectionNativeController(context: Context) : PaymentDetec
             listenerConnected = accessController.isEffectiveListenerConnected(),
             listenerAccessUpgradeRequired = accessController.migrationRequired(),
             auraNotificationPermissionGranted =
-                context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
-                    PackageManager.PERMISSION_GRANTED,
+                AuraNotificationAccess.runtimePermissionGranted(context),
             candidateNotificationsEnabled = candidateNotifier.areCandidateAlertsEnabled(),
         )
     }

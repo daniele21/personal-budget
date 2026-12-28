@@ -18,6 +18,7 @@ function fixture() {
     'Web regression and E2E': ['Verify selected web gates'],
     'Android JVM and lint': ['Android JVM tests','Android lint'],
     'Android release smoke': ['Release readiness','Build minified release bundle','Verify release bundle'],
+    'Android API 30 instrumentation and listener recovery': ['Android instrumentation','Listener background recovery'],
     'Android API 36 instrumentation and listener recovery': ['Android instrumentation','Listener background recovery'],
     'Selected validation gates': ['Verify every selected gate'],
   };

@@ -1,6 +1,7 @@
 package com.staituned.aura
 
 import android.Manifest
+import android.os.Build
 import com.getcapacitor.JSArray
 import com.getcapacitor.JSObject
 import com.getcapacitor.PermissionState
@@ -228,6 +229,12 @@ class PaymentDetectionPrivacyPlugin : Plugin() {
 
     @PluginMethod
     fun requestAuraNotificationPermission(call: PluginCall) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            // No runtime permission exists on these versions. The app/channel
+            // notification switches remain visible in candidateNotificationsEnabled.
+            call.resolve(JSObject().put("granted", true))
+            return
+        }
         if (getPermissionState(POST_NOTIFICATIONS_ALIAS) == PermissionState.GRANTED) {
             call.resolve(JSObject().put("granted", true))
             return

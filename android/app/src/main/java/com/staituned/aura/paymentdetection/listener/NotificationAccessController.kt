@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Build
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 
@@ -93,12 +94,7 @@ internal class NotificationAccessController(
             ) {
                 PackageManager.COMPONENT_ENABLED_STATE_ENABLED -> true
                 PackageManager.COMPONENT_ENABLED_STATE_DEFAULT ->
-                    context.packageManager.getServiceInfo(
-                        currentListenerComponent,
-                        PackageManager.ComponentInfoFlags.of(
-                            PackageManager.MATCH_DISABLED_COMPONENTS.toLong(),
-                        ),
-                    ).enabled
+                    getListenerServiceEnabled()
                 else -> false
             }
         } catch (_: RuntimeException) {
@@ -115,6 +111,19 @@ internal class NotificationAccessController(
             backgroundRestricted = backgroundRestricted,
         )
     }
+
+    @Suppress("DEPRECATION")
+    private fun getListenerServiceEnabled(): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.packageManager.getServiceInfo(
+                currentListenerComponent,
+                PackageManager.ComponentInfoFlags.of(PackageManager.MATCH_DISABLED_COMPONENTS.toLong()),
+            ).enabled
+        } else {
+            context.packageManager.getServiceInfo(
+                currentListenerComponent, PackageManager.MATCH_DISABLED_COMPONENTS,
+            ).enabled
+        }
 
     fun isGranted(): Boolean = state().anyGranted
 
@@ -181,8 +190,8 @@ internal class NotificationAccessController(
 
     /**
      * Repairs a stale "connected" listener by cycling the exact component that
-     * owns the effective grant. Aura targets API 36, where static
-     * requestUnbind(ComponentName) is available.
+     * owns the effective grant. Before API 34 only the live service instance
+     * can unbind itself; never toggle the granted component to emulate a cycle.
      */
     fun forceRebindIfGranted(): Boolean {
         val access = state()
@@ -197,11 +206,16 @@ internal class NotificationAccessController(
             return requestRebind(component)
         }
         return try {
-            NotificationListenerService.requestUnbind(component)
-            NotificationListenerService.requestRebind(component)
-            true
+            if (Build.VERSION.SDK_INT >= 34) {
+                NotificationListenerService.requestUnbind(component)
+            } else {
+                PaymentDetectionListenerRuntime.requestInstanceUnbind(generation)
+            }
+            // On older versions the endpoint may have disappeared during the
+            // cycle. A bind-only request is safe in that case as well.
+            if (effectiveGeneration() == generation) requestRebind(component) else false
         } catch (_: RuntimeException) {
-            requestRebind(component)
+            if (effectiveGeneration() == generation) requestRebind(component) else false
         }
     }
 
@@ -217,7 +231,11 @@ internal class NotificationAccessController(
         // neither operation should churn the effective V2 listener.
         if (PaymentDetectionListenerRuntime.isConnected(PaymentListenerGeneration.LEGACY)) {
             try {
-                NotificationListenerService.requestUnbind(legacyListenerComponent)
+                if (Build.VERSION.SDK_INT >= 34) {
+                    NotificationListenerService.requestUnbind(legacyListenerComponent)
+                } else {
+                    PaymentDetectionListenerRuntime.requestInstanceUnbind(PaymentListenerGeneration.LEGACY)
+                }
             } catch (_: RuntimeException) {
                 // Disabling the legacy component remains the durable safety gate.
             }

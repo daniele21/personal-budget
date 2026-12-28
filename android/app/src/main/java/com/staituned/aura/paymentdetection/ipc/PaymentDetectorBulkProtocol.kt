@@ -6,6 +6,7 @@ import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.os.SharedMemory
 import android.os.SystemClock
+import androidx.core.os.BundleCompat
 import com.staituned.aura.paymentdetection.data.CandidatePayloadUnavailableException
 import com.staituned.aura.paymentdetection.data.PaymentDetectorCommandArguments
 import com.staituned.aura.paymentdetection.service.PaymentDetectorBulkEndpoint
@@ -50,8 +51,8 @@ internal object PaymentDetectorBulkProtocol {
         var transferred = false
         val deadline = SystemClock.elapsedRealtime() + PIPE_DEADLINE_MS
         try {
-            pipe = extras?.getParcelable("response", ParcelFileDescriptor::class.java)
-            payload = extras?.getParcelable("payload", SharedMemory::class.java)
+            pipe = extras?.let { BundleCompat.getParcelable(it, "response", ParcelFileDescriptor::class.java) }
+            payload = extras?.let { BundleCompat.getParcelable(it, "payload", SharedMemory::class.java) }
             val keys = if (method == RECOVER) setOf("version", "session", "response", "payload")
                 else setOf("version", "session", "response")
             if (!recognizes(method) || arg != null || extras == null ||

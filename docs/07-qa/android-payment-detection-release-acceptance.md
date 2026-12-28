@@ -34,6 +34,10 @@ before they can be treated as current evidence.
 | Release build | Blocked as designed | Upload-key environment remains external and required |
 | Dependency audit | Blocked | 13 advisories remain; npm offers only breaking/unsafe forced changes for the production high findings |
 
+## Compatibility Expansion — Issue #127 (2026-12-28)
+
+Candidate minimum API 30, target/compile API 36. Historical API 36 evidence does not establish API 30 support. The automated gate must pass instrumentation and listener recovery on both API 30 and 36 (including actual topology qualification on API 36). Verify the signed AAB manifest and Play Device Catalog. On the physical Redmi Note 8 Pro / MIUI 12.5.7, verify install/update, Google login, manual entry and imports, a current Android System WebView, listener consent, background restriction, Restore, active notification replay, no duplicate candidates and process-death/reboot recovery. Do not waive privacy, encryption or owner isolation. Old device security patches remain an OS risk; do not claim physical compatibility until the device passes. Lower APIs remain outside this increment.
+
 ## Physical Matrix — Required
 
 | Scenario | Stock Android 16 | OEM Android 16 | Status |

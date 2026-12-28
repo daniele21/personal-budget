@@ -2,6 +2,7 @@ package com.staituned.aura.paymentdetection.data
 
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Build
 
 internal data class SupportedPaymentApp(
     val id: String,
@@ -66,12 +67,14 @@ internal object SupportedPaymentAppCatalog {
 
     fun packageNames(): Set<String> = apps.mapTo(mutableSetOf()) { it.packageName }
 
+    @Suppress("DEPRECATION")
     private fun isInstalled(context: Context, packageName: String): Boolean =
         try {
-            context.packageManager.getPackageInfo(
-                packageName,
-                PackageManager.PackageInfoFlags.of(0),
-            )
+            if (Build.VERSION.SDK_INT >= 33) {
+                context.packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0))
+            } else {
+                context.packageManager.getPackageInfo(packageName, 0)
+            }
             true
         } catch (_: PackageManager.NameNotFoundException) {
             false

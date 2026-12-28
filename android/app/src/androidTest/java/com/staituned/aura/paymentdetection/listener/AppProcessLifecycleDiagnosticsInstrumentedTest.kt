@@ -8,7 +8,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Own-package, read-only API36 check. Does not manufacture a crash, restart a
+ * Own-package, read-only API30+ check. Does not manufacture a crash, restart a
  * process, access notifications or mutate listener permissions.
  */
 @RunWith(AndroidJUnit4::class)

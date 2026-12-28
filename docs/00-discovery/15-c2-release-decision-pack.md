@@ -69,7 +69,9 @@ Contro:
 - limita fortemente la reach;
 - non puo essere esteso al pubblico senza nuova matrice e decisione.
 
-Decisione: accettata per internal e beta.
+Decisione: accettata per internal e beta al 2026-08-04.
+
+Aggiornamento 2026-12-28 — D-REL-003, issue #127: il product owner richiede l'estensione della compatibilita, con Redmi Note 8 Pro (Android 11/API 30, MIUI 12.5.7) come primo dispositivo di accettazione. La nuova soglia candidata e API 30, target/compile API 36. La distribuzione rimane subordinata a preflight esatto, verifica del bundle/catalogo Play, WebView aggiornabile e QA fisica OEM; nessuna autorizzazione implicita alla produzione o dichiarazione di supporto sotto API 30.
 
 ### Italia In Inglese, Audience 18+ E Prodotto Gratuito
 

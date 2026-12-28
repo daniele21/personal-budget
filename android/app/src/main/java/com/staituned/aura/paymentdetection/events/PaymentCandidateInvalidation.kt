@@ -8,6 +8,7 @@ import android.content.IntentFilter
 import android.os.Handler
 import android.os.Looper
 import java.util.concurrent.atomic.AtomicBoolean
+import androidx.core.content.ContextCompat
 
 /**
  * Best-effort, same-app invalidation only. No candidate ID, owner, source,
@@ -36,9 +37,9 @@ internal object PaymentCandidateInvalidation {
                 runCatching { onInvalidated() }
             }
         }
-        // The app supports API 36+. A non-exported dynamic receiver accepts
-        // same-UID delivery across processes, not other installed apps.
-        app.registerReceiver(receiver, IntentFilter(action(app)), Context.RECEIVER_NOT_EXPORTED)
+        // AndroidX enforces non-exported semantics on API 30–32 via its
+        // same-app signature permission, and the platform flag on API 33+.
+        ContextCompat.registerReceiver(app, receiver, IntentFilter(action(app)), ContextCompat.RECEIVER_NOT_EXPORTED)
         return AutoCloseable {
             if (active.compareAndSet(true, false)) app.unregisterReceiver(receiver)
         }

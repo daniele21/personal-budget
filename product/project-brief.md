@@ -105,7 +105,7 @@ Release direction confirmed on 2026-08-04:
   participants; public self-service distribution is not yet authorized;
 - keep payment detection beta-only and make the initial production build
   core-only without the listener;
-- support Android 16/API 36 only for internal and beta;
+- initially support Android 16/API 36 only for internal and beta (2026-08-04); the 2026-12-28 expansion candidate sets minimum API 30 and keeps target/compile API 36, subject to qualification (issue #127);
 - launch the initial tracks in Italy with an English product and English store
   presence, then expand to Europe through a later rollout decision;
 - keep the initial product free;

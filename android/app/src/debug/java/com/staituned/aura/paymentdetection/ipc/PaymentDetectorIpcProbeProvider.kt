@@ -8,6 +8,7 @@ import android.os.Binder
 import android.os.Bundle
 import android.os.Process
 import android.os.SharedMemory
+import androidx.core.os.BundleCompat
 import com.staituned.aura.paymentdetection.data.NativePurgeReason
 import com.staituned.aura.paymentdetection.events.PaymentCandidateInvalidation
 import com.staituned.aura.paymentdetection.data.PaymentCandidateDatabaseProvider
@@ -91,7 +92,7 @@ class PaymentDetectorIpcProbeProvider : ContentProvider() {
         // The received descriptor is always closed, including invalid requests.
         return try {
             if (extras == null) return reply("INVALID_REQUEST")
-            val payload = extras.getParcelable("payload", SharedMemory::class.java)
+            val payload = BundleCompat.getParcelable(extras, "payload", SharedMemory::class.java)
                 ?: return reply("INVALID_REQUEST")
             payload.use { memory ->
                 if (
@@ -113,7 +114,7 @@ class PaymentDetectorIpcProbeProvider : ContentProvider() {
     // Once delivered, a mutation is never automatically replayed by the caller.
     private fun recoverSyntheticAcceptance(arg: String?, extras: Bundle?): Bundle {
         val ids = try {
-            val payload = extras?.getParcelable("payload", SharedMemory::class.java)
+            val payload = extras?.let { BundleCompat.getParcelable(it, "payload", SharedMemory::class.java) }
                 ?: return reply("INVALID_REQUEST")
             payload.use { memory ->
                 if (

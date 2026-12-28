@@ -605,6 +605,7 @@ class PaymentDetectionListenerInstrumentedTest {
     }
 
     private fun grantNotificationPermissions() {
+        if (android.os.Build.VERSION.SDK_INT < 33) return
         shell(
             "pm grant ${context.packageName} " +
                 "android.permission.POST_NOTIFICATIONS",
