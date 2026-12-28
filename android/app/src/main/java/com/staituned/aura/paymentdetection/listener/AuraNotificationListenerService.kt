@@ -389,11 +389,6 @@ abstract class BaseAuraNotificationListenerService :
             .filter { settingsStore.isProcessingAllowed(it.packageName) }
             .toList()
         if (currentOwnerStamp() != ownerStamp) return PaymentListenerEndpointProbeResult.SKIPPED_DISABLED
-        PaymentDetectionListenerRuntime.markActiveSnapshotRead(
-            supportedNotifications.size,
-            eligibleNotifications.size,
-        )
-
         // Prefer the newest eligible notifications, retaining the bounded cap
         // and technical deduplication of the existing recovery path.
         val selectedNotifications = eligibleNotifications.asSequence()
@@ -407,6 +402,12 @@ abstract class BaseAuraNotificationListenerService :
             .sortedByDescending { it.postTime }
             .take(MAX_RECOVERY_NOTIFICATIONS)
             .toList()
+        if (currentOwnerStamp() != ownerStamp) return PaymentListenerEndpointProbeResult.SKIPPED_DISABLED
+        PaymentDetectionListenerRuntime.markActiveSnapshotRead(
+            supportedNotifications.size,
+            eligibleNotifications.size,
+            selectedNotifications.size,
+        )
         PaymentDetectionListenerRuntime.markActiveNotificationReplays(
             selectedNotifications.size,
         )

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { NativePaymentDetectionStatus } from '@payment-detection-runtime';
-import { classifyRestoreStatus, restorePaymentDetection } from '../restorePaymentDetection';
+import { classifyRestoreStatus, restorePaymentDetection, scanExistingNotifications } from '../restorePaymentDetection';
 
 const status = (patch: Partial<NativePaymentDetectionStatus> = {}) => ({
   supported: true, requestedEnabled: true, selectedPackages: ['selected'],
@@ -54,6 +54,22 @@ describe('verified payment detection restore', () => {
       expect(await result).toBe('unavailable');
       expect(probe).toHaveBeenCalledOnce();
     } finally { vi.useRealTimers(); }
+  });
+
+  it('does not retry or report a successful scan on an unconfirmed binding', async () => {
+    const probe = vi.fn().mockResolvedValue(status({ diagnostics: diagnostics({
+      lastRecoveryResult: 'BIND_WAITING', activeSnapshotReads: 4,
+    }) }));
+    expect(await scanExistingNotifications(probe, new AbortController().signal)).toBe('unverified');
+    expect(probe).toHaveBeenCalledOnce();
+  });
+
+  it('does not start a scan after cancellation', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const probe = vi.fn();
+    expect(await scanExistingNotifications(probe, controller.signal)).toBe('cancelled');
+    expect(probe).not.toHaveBeenCalled();
   });
 
   it('stops future probes after the view is left', async () => {

@@ -175,12 +175,17 @@ is asynchronous, so diagnostics must inspect the actual **Live notification
 listeners** section rather than treating any historical component mention in
 `dumpsys notification` as a live binding.
 
-If a payment is missed, use **Restore payment detection** (or **Scan existing
-notifications** if a snapshot is already verified). It requests fresh native
-health checks through the existing coordinator and reports a verified result
-only when connected and a snapshot has been reconciled. It does not force-cycle
-a healthy listener. If Android does not bind, follow **Review Android listener
-access**, then **Verify restoration** after returning to Aura.
+If a payment is missed, use **Restore payment detection** to restore and verify
+the listener, or **Scan existing notifications** to request a single fresh
+snapshot when connected. Both use the existing coordinator and report a
+verified result only when connected and a snapshot has been reconciled. They
+do not force-cycle a healthy listener. If Android does not bind, follow
+**Review Android listener access**, then **Verify restoration** after returning
+to Aura. If access regrant fails, restarting Android may help but is not
+guaranteed. The latest verified scan displays counts of supported notifications,
+eligible notifications and notifications selected for replay, not completed
+processing. Pending queue and parser diagnostics are separate; an automatic
+scan may have already processed the same notification.
 Aura also performs a best-effort one-minute health heartbeat while the bound
 listener process is alive, plus foreground and WorkManager probes, so active
 selected notifications can be reconciled without waiting for a disconnect

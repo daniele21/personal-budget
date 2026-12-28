@@ -53,6 +53,10 @@ export interface NativePaymentDetectionDiagnostics {
   activeSnapshotFailures: number;
   activeSupportedNotifications: number;
   activeSelectedNotifications: number;
+  /** Latest successful snapshot, not cumulative counts or completed processing. */
+  lastSnapshotSupported?: number;
+  lastSnapshotEligible?: number;
+  lastSnapshotReplaySelected?: number;
   selectedCallbacks: number;
   activeNotificationReplays: number;
   processedEnvelopes: number;

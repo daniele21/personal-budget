@@ -586,6 +586,40 @@ describe('PaymentDetectionSettings', () => {
     expect(mocks.repairNotificationListener).not.toHaveBeenCalled();
   });
 
+  it('separates scan from restore and reports latest snapshot without claiming recovered payments', async () => {
+    Object.assign(mocks.status, {
+      requestedEnabled: true,
+      selectedPackages: ['com.google.android.apps.walletnfcrel'],
+      osPermissionGranted: true,
+      listenerConnected: true,
+      diagnostics: {
+        lastRecoveryResult: 'RECONCILED', activeSnapshotReads: 2,
+        lastSnapshotSupported: 2, lastSnapshotEligible: 2, lastSnapshotReplaySelected: 1,
+      },
+    });
+    const user = userEvent.setup();
+    render(<PaymentDetectionSettings />);
+    expect(screen.getByRole('button', { name: 'Restore payment detection' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Scan existing notifications' }));
+    expect(await screen.findByText('Latest verified notification scan')).toBeInTheDocument();
+    expect(screen.getByText('Selected for reprocessing')).toBeInTheDocument();
+    expect(screen.getByText(/does not confirm new payments/)).toBeInTheDocument();
+    expect(mocks.refreshDiagnostics).toHaveBeenCalledOnce();
+    expect(mocks.repairNotificationListener).not.toHaveBeenCalled();
+  });
+
+  it('disables scanning while the listener is disconnected', () => {
+    Object.assign(mocks.status, {
+      requestedEnabled: true,
+      selectedPackages: ['com.google.android.apps.walletnfcrel'],
+      osPermissionGranted: true,
+      listenerConnected: false,
+    });
+    render(<PaymentDetectionSettings />);
+    expect(screen.getByRole('button', { name: 'Scan existing notifications' })).toBeDisabled();
+    expect(screen.queryByText('Latest verified notification scan')).not.toBeInTheDocument();
+  });
+
   it('keeps source selection as a separate affirmative control', async () => {
     const user = userEvent.setup();
     render(<PaymentDetectionSettings />);
