@@ -4,8 +4,10 @@ import android.app.ActivityManager
 import android.app.Application
 import android.app.ApplicationExitInfo
 import android.content.Context
+import android.os.Build
 import android.os.Process
 import android.os.SystemClock
+import androidx.annotation.RequiresApi
 
 /**
  * Read-only Android process evidence for the calling Aura process.
@@ -33,6 +35,16 @@ internal object AppProcessLifecycleDiagnostics {
         val processAge = ageBucket(
             SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime(),
         )
+        // Android 9/10 expose process uptime, but not historical exit records.
+        // Never infer that a missing API means no prior process death.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            return AppProcessLifecycleEvidence(processAge, "UNAVAILABLE", "UNAVAILABLE")
+        }
+        return readExitHistory(context, processAge)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun readExitHistory(context: Context, processAge: String): AppProcessLifecycleEvidence {
         val processName = Application.getProcessName()
         val lastExit = try {
             val manager = context.getSystemService(ActivityManager::class.java)

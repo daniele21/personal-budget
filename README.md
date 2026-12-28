@@ -28,7 +28,7 @@
   <img alt="React 19" src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=111">
   <img alt="TypeScript 5.8" src="https://img.shields.io/badge/TypeScript-5.8-3178C6?logo=typescript&logoColor=fff">
   <img alt="Capacitor 8" src="https://img.shields.io/badge/Capacitor-8-119EFF?logo=capacitor&logoColor=fff">
-  <img alt="Android API 30+ (target 36)" src="https://img.shields.io/badge/Android-API%2030%2B-3DDC84?logo=android&logoColor=fff">
+  <img alt="Android API 28+ (target 36)" src="https://img.shields.io/badge/Android-API%2028%2B-3DDC84?logo=android&logoColor=fff">
   <img alt="Privacy local-first" src="https://img.shields.io/badge/privacy-local--first-0F766E">
 </p>
 
@@ -285,7 +285,7 @@ Current release boundaries:
 
 - distribution begins with Play Internal Testing and a named closed beta;
 - the initial production candidate is core-only, with payment detection beta-gated;
-- Android 11/API 30 is the new candidate minimum, with target/compile API 36; qualification on API 30 and 36 and physical-device acceptance are required before expanding the testing track. Keep Android System WebView current; old unpatched OS/WebView versions are not a security guarantee;
+- Android 9/API 28 is the new candidate minimum, with target/compile API 36; qualification on API 28, 29, 30 and 36 and physical-device acceptance are required before expanding the testing track. On Android 9 update the active WebView provider (often Chrome); on Android 10+ update Android System WebView. Use the latest compatible versions and do not infer security support for old unpatched OS/browser versions;
 - real payment-app support remains blocked on privacy-approved fixtures and package/template evidence;
 - physical-device, accessibility, memory, signing, Play Console, privacy-owner, rollout, and rollback gates remain authoritative;
 - AI recommendations, automated financial advice, open banking, and admin access to ledger data remain out of scope.

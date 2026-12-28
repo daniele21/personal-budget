@@ -180,3 +180,5 @@ recovery e access-control evidence.
 primari sono assegnati e le conferme operative richieste sono registrate. Le
 evidenze Play restano deliverable C5/C8; il backup owner e un gate della closed
 beta, non dell'Internal Testing.
+
+Aggiornamento successivo 2026-12-28 — D-REL-003: dopo la pubblicazione interna 1.0.37 con API 30, il product owner richiede anche Android 9 e 10, per coprire le varianti Redmi Note 8 Pro del catalogo. Nuova soglia candidata API 28; target/compile API 36 invariati. Storico delle terminazioni OS non disponibile sotto API 30: mantenere UNAVAILABLE e non simulare l'informazione. Richiesti preflight API 28/29/30/36, verifica AAB/catalogo, WebView compatibile e accettazione fisica. Il supporto inferiore ad API 28 e la promozione pubblica restano fuori ambito.

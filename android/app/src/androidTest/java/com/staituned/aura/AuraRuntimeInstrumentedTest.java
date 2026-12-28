@@ -33,6 +33,7 @@ public class AuraRuntimeInstrumentedTest {
         assertEquals("com.staituned.aura.debug", appContext.getPackageName());
         ApplicationInfo applicationInfo = appContext.getPackageManager()
             .getApplicationInfo(appContext.getPackageName(), 0);
+        assertEquals("Debug and release inherit the Android 9 compatibility floor.", 28, applicationInfo.minSdkVersion);
         assertFalse(
             "Android Auto Backup must remain disabled.",
             (applicationInfo.flags & ApplicationInfo.FLAG_ALLOW_BACKUP) != 0
@@ -129,11 +130,11 @@ public class AuraRuntimeInstrumentedTest {
                 .collect(java.util.stream.Collectors.toSet());
         assertEquals(
             "Debug may contain only the two product listeners and the isolated synthetic probe.",
-            java.util.Set.of(
+            new java.util.HashSet<>(java.util.Arrays.asList(
                 "com.staituned.aura.paymentdetection.listener.AuraNotificationListenerService",
                 "com.staituned.aura.paymentdetection.listener.AuraNotificationListenerServiceV2",
                 "com.staituned.aura.paymentdetection.ipc.PaymentDetectorIsolatedListenerProbe"
-            ),
+            )),
             serviceNames
         );
         assertEquals(3, auraServices.length);

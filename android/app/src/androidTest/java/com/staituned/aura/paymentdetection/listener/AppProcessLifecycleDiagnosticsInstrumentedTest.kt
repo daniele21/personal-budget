@@ -1,14 +1,16 @@
 package com.staituned.aura.paymentdetection.listener
 
+import android.os.Build
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Own-package, read-only API30+ check. Does not manufacture a crash, restart a
+ * Own-package, read-only API28+ check. Does not manufacture a crash, restart a
  * process, access notifications or mutate listener permissions.
  */
 @RunWith(AndroidJUnit4::class)
@@ -30,6 +32,10 @@ class AppProcessLifecycleDiagnosticsInstrumentedTest {
         assertTrue(evidence.currentProcessAge in ages)
         assertTrue(evidence.previousProcessExitAge in ages)
         assertTrue(evidence.previousProcessExitReason in reasons)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            assertEquals("UNAVAILABLE", evidence.previousProcessExitReason)
+            assertEquals("UNAVAILABLE", evidence.previousProcessExitAge)
+        }
         // No raw OS reason descriptions, exception strings, PID, or account
         // identifiers can cross the native bridge via this strict whitelist.
         assertFalse(evidence.previousProcessExitReason.contains(':'))

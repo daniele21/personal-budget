@@ -39,8 +39,8 @@ Aura does not promise:
 
 Included:
 
-- First release historically qualified Android 16/API 36 only. Issue #127 expands the candidate minimum to Android 11/API 30, conditional on qualification;
-- min API 30; target/compile API 36; full listener/permission/replay and storage regression on API 30 and 36;
+- First release historically qualified Android 16/API 36 only. Issue #127 led to Aura 1.0.37 on Android 11/API 30. The subsequent owner-requested candidate expands to Android 9/API 28, conditional on qualification;
+- min API 28; target/compile API 36; full listener/permission/replay and storage regression on API 28, 29, 30 and 36; historical process-exit evidence is explicitly unavailable below API 30;
 - feature off by default;
 - prominent disclosure;
 - Android notification-access settings;

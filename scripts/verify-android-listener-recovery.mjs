@@ -36,7 +36,7 @@ const isolatedReceipt = 'files/aura_isolated_listener_probe.txt';
 let selectedSerial = process.env.ANDROID_SERIAL || null;
 let dedicatedEmulatorVerified = false;
 const expectedApi = process.env.AURA_RECOVERY_API || '36';
-if (!['30', '36'].includes(expectedApi)) throw new Error('Unsupported qualification API.');
+if (!['28', '29', '30', '36'].includes(expectedApi)) throw new Error('Unsupported qualification API.');
 if (expectedApi !== '36' && process.argv.includes('--qualify-actual-topology')) {
   throw new Error('Actual topology qualification requires API 36.');
 }
