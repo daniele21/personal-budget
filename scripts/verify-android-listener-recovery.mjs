@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { executeRecoveryAdb, invokeRecoveryBroadcast } from './android-recovery-adb.mjs';
+import { terminateVerifiedRecoveryProcess } from './android-recovery-process.mjs';
 
 const projectDirectory = process.cwd();
 const androidSdk =
@@ -199,9 +200,7 @@ async function recreateAuraProcess() {
   // am kill is best-effort and may leave a bound service alive. Only the
   // dedicated debug emulator may use a same-UID signal as a fallback.
   if (auraProcessPid() === previousPid) {
-    runAdb(['shell', 'run-as', auraPackage, 'kill', '-9', previousPid], {
-      quiet: true,
-    });
+    killVerifiedProcess(auraPackage, previousPid);
   }
 
   for (let attempt = 0; attempt < 120; attempt += 1) {
@@ -227,10 +226,10 @@ async function waitForIsolated(predicate, label) {
 }
 
 function killVerifiedProcess(processName, pid) {
-  if (!pid || auraProcessPid(processName) !== pid) {
-    throw new Error('Expected exact debug process before termination.');
-  }
-  runAdb(['shell', 'run-as', auraPackage, 'kill', '-9', pid], { quiet: true });
+  terminateVerifiedRecoveryProcess({
+    api: expectedApi, verifiedEmulator: dedicatedEmulatorVerified,
+    processName, pid, readPid: auraProcessPid, runAdb,
+  });
 }
 
 async function verifyIsolatedListener() {
