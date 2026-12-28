@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
+import { executeRecoveryAdb } from './android-recovery-adb.mjs';
 
 const projectDirectory = process.cwd();
 const androidSdk =
@@ -53,20 +54,32 @@ function run(command, args, options = {}) {
 }
 
 function runAdb(args, options = {}) {
-  const serialArguments = selectedSerial ? ['-s', selectedSerial] : [];
-  return run(adb, [...serialArguments, ...args], options);
+  return executeRecoveryAdb(adb, args, {
+    serial: selectedSerial, cwd: projectDirectory, ...options,
+  });
 }
 
 function tryAdb(args) {
   try {
-    return runAdb(args, { quiet: true });
+    return runAdb(args, { trace: false });
+  } catch (error) {
+    // A missing file/PID can be normal; a hung or broken ADB transport cannot.
+    // Do not multiply a transport timeout by the number of polling attempts.
+    if (error.kind !== 'exit') throw error;
+    return '';
+  }
+}
+
+function bestEffortAdb(args) {
+  try {
+    return runAdb(args, { timeoutMs: 5_000 });
   } catch {
     return '';
   }
 }
 
 function assertDedicatedEmulator() {
-  const devices = run(adb, ['devices'], { quiet: true })
+  const devices = executeRecoveryAdb(adb, ['devices'], { cwd: projectDirectory })
     .split('\n')
     .slice(1)
     .filter((line) => line.endsWith('\tdevice'))
@@ -94,7 +107,7 @@ function assertDedicatedEmulator() {
   dedicatedEmulatorVerified = true;
 }
 
-function startHarness(mode) {
+function startHarness(mode, options = {}) {
   runAdb(
     [
       'shell',
@@ -107,7 +120,7 @@ function startHarness(mode) {
       'mode',
       mode,
     ],
-    { quiet: true },
+    options,
   );
 }
 
@@ -293,7 +306,7 @@ async function verifyIsolatedListener() {
     }
     console.log('Isolated synthetic listener system rebind and persistence after detector death: PASS');
   } finally {
-    tryAdb(['shell', 'cmd', 'notification', 'disallow_listener', isolatedComponent]);
+    bestEffortAdb(['shell', 'cmd', 'notification', 'disallow_listener', isolatedComponent]);
     startHarness('isolated-cleanup');
   }
 }
@@ -317,14 +330,14 @@ async function waitForBoot() {
 
 function cleanup() {
   try {
-    startHarness('cleanup');
+    startHarness('cleanup', { timeoutMs: 5_000 });
   } catch {
     // Cleanup is deliberately idempotent.
   }
-  tryAdb(['shell', 'cmd', 'notification', 'disallow_listener', listenerComponent]);
-  tryAdb(['shell', 'cmd', 'notification', 'disallow_listener', legacyListenerComponent]);
-  tryAdb(['shell', 'cmd', 'notification', 'disallow_listener', isolatedComponent]);
-  tryAdb(['uninstall', sourcePackage]);
+  bestEffortAdb(['shell', 'cmd', 'notification', 'disallow_listener', listenerComponent]);
+  bestEffortAdb(['shell', 'cmd', 'notification', 'disallow_listener', legacyListenerComponent]);
+  bestEffortAdb(['shell', 'cmd', 'notification', 'disallow_listener', isolatedComponent]);
+  bestEffortAdb(['uninstall', sourcePackage]);
 }
 
 const qualifiedProcess = `${auraPackage}:payment_detector`;
@@ -469,12 +482,12 @@ async function verifyActualDetectorTopology() {
     // Restore the baseline topology even on a qualification failure, then
     // clean only the debug emulator fixture. Rebuild normal debug output.
     try {
-      tryAdb(['shell', 'cmd', 'notification', 'disallow_listener', listenerComponent]);
+      bestEffortAdb(['shell', 'cmd', 'notification', 'disallow_listener', listenerComponent]);
       runAdb(['install', '-r', baseline], { quiet: true });
       await topologyCommand('cleanup');
     } finally {
-      tryAdb(['shell', 'run-as', auraPackage, 'rm', '-f', 'files/aura_detector_topology_host_opt_in', qualificationReceipt]);
-      tryAdb(['uninstall', sourcePackage]);
+      bestEffortAdb(['shell', 'run-as', auraPackage, 'rm', '-f', 'files/aura_detector_topology_host_opt_in', qualificationReceipt]);
+      bestEffortAdb(['uninstall', sourcePackage]);
       rmSync(temp, { recursive: true, force: true });
       run('bash', ['scripts/run-android-gradle.sh', ':app:assembleDebug']);
     }

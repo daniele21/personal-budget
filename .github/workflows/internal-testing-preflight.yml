@@ -550,6 +550,7 @@ jobs:
       - name: Android instrumentation
         run: bash scripts/run-android-gradle.sh :app:connectedDebugAndroidTest
       - name: Listener background recovery
+        timeout-minutes: 15
         run: |
           if [[ "$AURA_RECOVERY_API" == 36 ]]; then
             npm run android:verify:listener-recovery -- --qualify-actual-topology
