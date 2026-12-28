@@ -18,6 +18,8 @@ function fixture() {
     'Web regression and E2E': ['Verify selected web gates'],
     'Android JVM and lint': ['Android JVM tests','Android lint'],
     'Android release smoke': ['Release readiness','Build minified release bundle','Verify release bundle'],
+    'Android API 28 instrumentation and listener recovery': ['Android instrumentation','Listener background recovery'],
+    'Android API 29 instrumentation and listener recovery': ['Android instrumentation','Listener background recovery'],
     'Android API 30 instrumentation and listener recovery': ['Android instrumentation','Listener background recovery'],
     'Android API 36 instrumentation and listener recovery': ['Android instrumentation','Listener background recovery'],
     'Selected validation gates': ['Verify every selected gate'],
@@ -51,6 +53,20 @@ test('direct push, stale base, different tree, fork or late validation cannot re
     r => { r.run.updated_at = '2026-12-09T02:00:00Z'; }, r => { r.run.event = 'workflow_dispatch'; },
     r => { r.evidence.environment = 'different'; },
   ]) { const r = fixture(); mutate(r); assert.equal(eligible(r), false); }
+});
+test('every supported emulator API must supply both concrete successful steps', () => {
+  for (const api of [28, 29, 30, 36]) {
+    const name = `Android API ${api} instrumentation and listener recovery`;
+    const missing = fixture();
+    missing.jobs = missing.jobs.filter(job => job.name !== name);
+    assert.equal(eligible(missing), false);
+    const failed = fixture();
+    failed.jobs.find(job => job.name === name).steps[1].conclusion = 'failure';
+    assert.equal(eligible(failed), false);
+  }
+  const old = fixture();
+  old.evidence.environment = 'aura-hosted-v3-browser-ubuntu26.04-node22-jdk21-api30-api36-google-apis-x86_64-playwright1.66.1-r2413-3';
+  assert.equal(eligible(old), false);
 });
 test('partial, skipped, failed or mismatched attempt evidence cannot reuse', () => {
   for (const mutate of [

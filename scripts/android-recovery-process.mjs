@@ -1,6 +1,7 @@
 // AOSP API 30 grants runas_app PROCESS__SIGNAL, but not PROCESS__SIGKILL.
 // The latter was explicitly added in AOSP commit 5a6c0a755d6d (2023-01-20).
-// Use SIGTERM for the API 30 emulator and preserve the qualified API 36 path.
+// Use SIGTERM for API 28/29/30 and preserve the qualified API 36 path.
+// The emulator jobs must prove delivery on each exact API; no permissive fallback.
 // Signal delivery alone is NOT recovery evidence: callers must observe the old
 // PID disappear and, for the listener, a fresh PID, framework binding and post.
 const debugPackage = 'com.staituned.aura.debug';
@@ -11,7 +12,7 @@ const allowedProcesses = new Set([
 ]);
 
 export function recoveryTerminationSignal(api) {
-  if (api === '30') return '-15';
+  if (['28', '29', '30'].includes(api)) return '-15';
   if (api === '36') return '-9';
   throw new Error('Unqualified recovery termination API.');
 }

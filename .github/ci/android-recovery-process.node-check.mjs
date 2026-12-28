@@ -6,16 +6,16 @@ import { recoveryTerminationSignal, terminateVerifiedRecoveryProcess } from '../
 
 const app = 'com.staituned.aura.debug';
 
-test('API 30 uses allowed SIGTERM; API 36 retains SIGKILL; other APIs fail closed', () => {
-  assert.equal(recoveryTerminationSignal('30'), '-15');
+test('API 28/29/30 use SIGTERM; API 36 retains SIGKILL; other APIs fail closed', () => {
+  for (const api of ['28', '29', '30']) assert.equal(recoveryTerminationSignal(api), '-15');
   assert.equal(recoveryTerminationSignal('36'), '-9');
-  for (const api of ['29', '31', '34', '', undefined]) {
+  for (const api of ['27', '31', '34', '', undefined]) {
     assert.throws(() => recoveryTerminationSignal(api), /Unqualified/);
   }
 });
 
 test('ordinary and isolated debug processes use the same API-specific termination path', () => {
-  for (const [api, signal] of [['30', '-15'], ['36', '-9']]) {
+  for (const [api, signal] of [['28', '-15'], ['29', '-15'], ['30', '-15'], ['36', '-9']]) {
     for (const name of [app, app + ':payment_detector_ipc_probe', app + ':payment_detector']) {
       const calls = [];
       terminateVerifiedRecoveryProcess({
@@ -36,7 +36,7 @@ test('wrong process, changed PID, unknown API and unverified device never send a
   for (const override of [
     { verifiedEmulator: false }, { processName: 'com.staituned.aura' },
     { processName: 'other.app' }, { pid: '0' }, { pid: '1' },
-    { pid: '-1' }, { pid: '1;2' }, { api: '29' },
+    { pid: '-1' }, { pid: '1;2' }, { api: '27' },
     { readPid: () => '12346' }, { readPid: () => null },
   ]) assert.throws(() => terminateVerifiedRecoveryProcess({ ...valid, ...override }));
 });
