@@ -608,6 +608,18 @@ describe('PaymentDetectionSettings', () => {
     expect(mocks.repairNotificationListener).not.toHaveBeenCalled();
   });
 
+  it('disables scanning while the listener is disconnected', () => {
+    Object.assign(mocks.status, {
+      requestedEnabled: true,
+      selectedPackages: ['com.google.android.apps.walletnfcrel'],
+      osPermissionGranted: true,
+      listenerConnected: false,
+    });
+    render(<PaymentDetectionSettings />);
+    expect(screen.getByRole('button', { name: 'Scan existing notifications' })).toBeDisabled();
+    expect(screen.queryByText('Latest verified notification scan')).not.toBeInTheDocument();
+  });
+
   it('keeps source selection as a separate affirmative control', async () => {
     const user = userEvent.setup();
     render(<PaymentDetectionSettings />);

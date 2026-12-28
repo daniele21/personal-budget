@@ -380,7 +380,7 @@ export function PaymentDetectionSettings() {
                 {scanResult === 'checking' && (
                   <p role="status" className="text-xs text-on-surface-variant">Checking notifications visible to Android.</p>
                 )}
-                {scanResult === 'verified' && snapshotVerified && (
+                {(scanResult === 'verified' || restoreResult === 'verified') && snapshotVerified && (
                   <div role="status" className="space-y-2 rounded-xl bg-surface-container-low p-3 text-xs text-on-surface-variant">
                     <p className="font-bold text-on-surface">Latest verified notification scan</p>
                     {status.diagnostics?.lastSnapshotSupported != null &&
@@ -432,6 +432,12 @@ export function PaymentDetectionSettings() {
                       {accessGranted ? ' turn Aura payment detection (V2) off and back on,' : ' enable Aura payment detection (V2),'}
                       {' '}then return to Aura and verify. Keep payment notifications in the tray.
                     </p>
+                    {accessOpenedAt.current != null && restoreResult !== 'awaiting-access' && !listenerReady && (
+                      <p role="status">
+                        If you already re-enabled access and Android still has not started the listener,
+                        restarting the phone may help. Aura cannot force Android to bind the service.
+                      </p>
+                    )}
                     <button
                       type="button"
                       disabled={busy}
