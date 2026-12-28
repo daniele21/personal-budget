@@ -33,6 +33,16 @@ const isolatedProcess = `${auraPackage}:payment_detector_ipc_probe`;
 const isolatedReceipt = 'files/aura_isolated_listener_probe.txt';
 let selectedSerial = process.env.ANDROID_SERIAL || null;
 let dedicatedEmulatorVerified = false;
+const expectedApi = process.env.AURA_RECOVERY_API || '36';
+if (!['30', '36'].includes(expectedApi)) throw new Error('Unsupported qualification API.');
+if (expectedApi !== '36' && process.argv.includes('--qualify-actual-topology')) {
+  throw new Error('Actual topology qualification requires API 36.');
+}
+function grantSourceNotificationPermission() {
+  if (Number(expectedApi) >= 33) {
+    runAdb(['shell', 'pm', 'grant', sourcePackage, 'android.permission.POST_NOTIFICATIONS'], { quiet: true });
+  }
+}
 
 function run(command, args, options = {}) {
   return execFileSync(command, args, {
@@ -63,7 +73,7 @@ function assertDedicatedEmulator() {
     .map((line) => line.split('\t')[0]);
   if (!selectedSerial) {
     throw new Error(
-      'Set ANDROID_SERIAL to the dedicated API 36 emulator that may be rebooted.',
+      `Set ANDROID_SERIAL to the dedicated API ${expectedApi} emulator that may be rebooted.`,
     );
   }
   if (!devices.includes(selectedSerial)) {
@@ -78,8 +88,8 @@ function assertDedicatedEmulator() {
     ['shell', 'getprop', 'ro.build.version.sdk'],
     { quiet: true },
   ).trim();
-  if (sdk !== '36') {
-    throw new Error(`Expected API 36, found API ${sdk || 'unknown'}.`);
+  if (sdk !== expectedApi) {
+    throw new Error(`Expected API ${expectedApi}, found API ${sdk || 'unknown'}.`);
   }
   dedicatedEmulatorVerified = true;
 }
@@ -482,13 +492,7 @@ async function main() {
   ]);
   runAdb(['install', '-r', auraApk]);
   runAdb(['install', '-r', sourceApk]);
-  runAdb([
-    'shell',
-    'pm',
-    'grant',
-    sourcePackage,
-    'android.permission.POST_NOTIFICATIONS',
-  ]);
+  grantSourceNotificationPermission();
   runAdb([
     'shell',
     'cmd',
@@ -572,7 +576,7 @@ async function main() {
         'Detection after emulator reboot failed before Aura UI restart.',
       );
     }
-    console.log('API 36 background reboot recovery: PASS');
+    console.log(`API ${expectedApi} background reboot recovery: PASS`);
 
     const beforeRevocation = readProbe();
     runAdb([

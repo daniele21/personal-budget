@@ -1,16 +1,15 @@
 package com.staituned.aura.paymentdetection.notification
 
-import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
+import com.staituned.aura.AuraNotificationAccess
 import com.staituned.aura.MainActivity
 import com.staituned.aura.R
 
@@ -19,10 +18,7 @@ internal class PaymentCandidateNotifier(private val context: Context) {
         context.getSystemService(NotificationManager::class.java)
 
     fun notifyCandidate(candidateId: String): Boolean {
-        if (
-            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
-            PackageManager.PERMISSION_GRANTED
-        ) {
+        if (!AuraNotificationAccess.canPost(context)) {
             return false
         }
         return runCatching {
@@ -38,10 +34,7 @@ internal class PaymentCandidateNotifier(private val context: Context) {
     }
 
     fun areCandidateAlertsEnabled(): Boolean {
-        if (
-            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
-            PackageManager.PERMISSION_GRANTED
-        ) {
+        if (!AuraNotificationAccess.canPost(context)) {
             return false
         }
         val channel = notificationManager.getNotificationChannel(CHANNEL_ID)

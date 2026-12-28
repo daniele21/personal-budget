@@ -7,6 +7,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import com.getcapacitor.JSObject
 import com.getcapacitor.PermissionState
 import com.getcapacitor.Plugin
@@ -39,6 +40,10 @@ class NativeLocalNotificationsPlugin : Plugin() {
 
     @PluginMethod
     fun requestPermission(call: PluginCall) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            call.resolve(JSObject().put("granted", AuraNotificationAccess.canPost(context)))
+            return
+        }
         if (getPermissionState(PERMISSION_ALIAS) == PermissionState.GRANTED) {
             call.resolve(JSObject().put("granted", true))
             return
@@ -58,7 +63,7 @@ class NativeLocalNotificationsPlugin : Plugin() {
 
     @PluginMethod
     fun deliver(call: PluginCall) {
-        if (getPermissionState(PERMISSION_ALIAS) != PermissionState.GRANTED) {
+        if (!AuraNotificationAccess.canPost(context)) {
             call.resolve(JSObject().put("delivered", false))
             return
         }

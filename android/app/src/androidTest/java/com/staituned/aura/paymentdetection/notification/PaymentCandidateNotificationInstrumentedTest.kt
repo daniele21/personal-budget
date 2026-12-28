@@ -3,6 +3,8 @@ package com.staituned.aura.paymentdetection.notification
 import android.Manifest
 import android.app.Notification
 import android.app.NotificationManager
+import android.app.PendingIntent
+import android.os.Build
 import android.content.ComponentName
 import android.content.Intent
 import android.os.ParcelFileDescriptor
@@ -40,7 +42,9 @@ class PaymentCandidateNotificationInstrumentedTest {
     fun privateNotificationIsRedactedAndUsesImmutableUniqueActions() {
         val repository = prepareRepository()
         val created = repository.persist(candidate(), "notification-key")
-        shell("pm grant ${context.packageName} ${Manifest.permission.POST_NOTIFICATIONS}")
+        if (Build.VERSION.SDK_INT >= 33) {
+            shell("pm grant ${context.packageName} ${Manifest.permission.POST_NOTIFICATIONS}")
+        }
 
         assertTrue(notifier.notifyCandidate(created.candidateId))
         val active = waitForNotification(created.candidateId)
@@ -65,9 +69,21 @@ class PaymentCandidateNotificationInstrumentedTest {
         assertEquals(2, notification.actions.size)
         assertEquals("Verifica", notification.actions[0].title.toString())
         assertEquals("Ignora", notification.actions[1].title.toString())
-        assertTrue(notification.contentIntent.isImmutable)
-        assertTrue(notification.actions.all { it.actionIntent.isImmutable })
-        assertTrue(notification.actions[1].actionIntent.isBroadcast)
+        if (Build.VERSION.SDK_INT >= 31) {
+            assertTrue(notification.contentIntent.isImmutable)
+            assertTrue(notification.actions.all { it.actionIntent.isImmutable })
+            assertTrue(notification.actions[1].actionIntent.isBroadcast)
+        }
+        // On API 30, immutable is still part of the PendingIntent identity.
+        // Look up the exact existing broadcast; no new token is created.
+        val expectedIgnore = PendingIntent.getBroadcast(
+            context, 7_312,
+            Intent(context, PaymentCandidateActionReceiver::class.java)
+                .setAction(PaymentCandidateNotifier.ACTION_IGNORE_CANDIDATE)
+                .setData(notifier.candidateUri(created.candidateId)),
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+        )
+        assertEquals(notification.actions[1].actionIntent, expectedIgnore)
         assertFalse(
             notifier.candidateUri(created.candidateId).toString().contains("1234"),
         )
@@ -81,13 +97,15 @@ class PaymentCandidateNotificationInstrumentedTest {
     fun ignoreActionDeletesPayloadWithoutOpeningAnActivity() {
         val repository = prepareRepository()
         val created = repository.persist(candidate(), "ignore-notification-key")
-        shell("pm grant ${context.packageName} ${Manifest.permission.POST_NOTIFICATIONS}")
+        if (Build.VERSION.SDK_INT >= 33) {
+            shell("pm grant ${context.packageName} ${Manifest.permission.POST_NOTIFICATIONS}")
+        }
         assertTrue(notifier.notifyCandidate(created.candidateId))
         val ignoreAction = waitForNotification(created.candidateId)
             .notification
             .actions[1]
 
-        assertTrue(ignoreAction.actionIntent.isBroadcast)
+        if (Build.VERSION.SDK_INT >= 31) assertTrue(ignoreAction.actionIntent.isBroadcast)
         ignoreAction.actionIntent.send()
 
         waitUntil("candidate ignore") {
@@ -105,12 +123,19 @@ class PaymentCandidateNotificationInstrumentedTest {
     fun receiverIsNotExportedAndInvalidIntentCannotMutateCandidate() {
         val repository = prepareRepository()
         val created = repository.persist(candidate(), "spoof-notification-key")
-        val receiver = context.packageManager.getPackageInfo(
-            context.packageName,
-            android.content.pm.PackageManager.PackageInfoFlags.of(
-                android.content.pm.PackageManager.GET_RECEIVERS.toLong(),
-            ),
-        ).receivers.orEmpty().single {
+        val packageInfo = if (Build.VERSION.SDK_INT >= 33) {
+            context.packageManager.getPackageInfo(
+                context.packageName,
+                android.content.pm.PackageManager.PackageInfoFlags.of(
+                    android.content.pm.PackageManager.GET_RECEIVERS.toLong(),
+                ),
+            )
+        } else {
+            context.packageManager.getPackageInfo(
+                context.packageName, android.content.pm.PackageManager.GET_RECEIVERS,
+            )
+        }
+        val receiver = packageInfo.receivers.orEmpty().single {
             it.name == PaymentCandidateActionReceiver::class.java.name
         }
 

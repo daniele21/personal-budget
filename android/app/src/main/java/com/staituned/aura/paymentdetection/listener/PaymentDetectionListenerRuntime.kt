@@ -70,6 +70,8 @@ interface PaymentListenerHealthEndpoint {
     fun probeAndReconcile(): PaymentListenerEndpointProbeResult
     fun armHealthHeartbeat()
     fun retireBinding()
+    /** API 30–33: synchronous instance unbind on an actually registered endpoint. */
+    fun requestInstanceUnbind(): Boolean = false
 }
 
 internal enum class PaymentListenerProbeResult {
@@ -211,6 +213,21 @@ internal object PaymentDetectionListenerRuntime {
             }
         } ?: return
         endpoint.retireBinding()
+    }
+
+    @Synchronized
+    fun isRegistered(generation: PaymentListenerGeneration, endpoint: PaymentListenerHealthEndpoint): Boolean =
+        endpoints[generation]?.get() === endpoint
+
+    fun requestInstanceUnbind(generation: PaymentListenerGeneration): Boolean {
+        val endpoint = synchronized(this) {
+            endpoints[generation]?.get()
+        } ?: return false
+        return try {
+            endpoint.requestInstanceUnbind()
+        } catch (_: RuntimeException) {
+            false
+        }
     }
 
     fun probeAndReconcile(

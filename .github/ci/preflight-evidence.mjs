@@ -16,6 +16,7 @@ const checks = {
   'Web regression and E2E': ['Verify selected web gates'],
   'Android JVM and lint': ['Android JVM tests', 'Android lint'],
   'Android release smoke': ['Release readiness', 'Build minified release bundle', 'Verify release bundle'],
+  'Android API 30 instrumentation and listener recovery': ['Android instrumentation', 'Listener background recovery'],
   'Android API 36 instrumentation and listener recovery': ['Android instrumentation', 'Listener background recovery'],
   'Selected validation gates': ['Verify every selected gate'],
 };
@@ -23,7 +24,7 @@ const sha = value => /^[0-9a-f]{40}$/.test(value ?? '');
 const id = value => Number.isSafeInteger(value) && value > 0;
 const sameRepo = (value, repo) => value === repo;
 const fixBranch = value => /^fix\/[A-Za-z0-9._/-]+$/.test(value ?? '');
-const environment = 'aura-hosted-v2-browser-ubuntu26.04-node22-jdk21-api36-google-apis-x86_64-playwright1.66.1-r2413-3';
+const environment = 'aura-hosted-v3-browser-ubuntu26.04-node22-jdk21-api30-api36-google-apis-x86_64-playwright1.66.1-r2413-3';
 
 export function candidateIdentity(report, meta) {
   return {

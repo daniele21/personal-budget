@@ -406,13 +406,18 @@ jobs:
           echo "CI release smoke uses synthetic Firebase and an ephemeral self-signed key; it is not uploadable to Play."
 
   android-emulator:
-    name: Android API 36 instrumentation and listener recovery
+    name: Android API ${{ matrix.api }} instrumentation and listener recovery
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 36]
     needs: scope
     if: needs.scope.outputs.reused != 'true' && needs.scope.outputs.android_emulator == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 50
     env:
       ANDROID_SERIAL: emulator-5554
+      AURA_RECOVERY_API: ${{ matrix.api }}
       VITE_ANDROID_FIREBASE_API_KEY: ci-debug-api-key
       VITE_ANDROID_FIREBASE_AUTH_DOMAIN: aura-ci-debug.invalid
       VITE_ANDROID_FIREBASE_PROJECT_ID: aura-ci-debug
@@ -432,7 +437,7 @@ jobs:
           java-version: "21"
           cache: gradle
       - run: npm ci
-      - name: Install Android API 36 emulator
+      - name: Install Android API ${{ matrix.api }} emulator
         run: |
           SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
           echo "ANDROID_HOME=${SDK_ROOT}" >> "${GITHUB_ENV}"
@@ -444,8 +449,8 @@ jobs:
           echo "$(dirname "${SDKMANAGER}")" >> "${GITHUB_PATH}"
           yes | "${SDKMANAGER}" --licenses >/dev/null || true
           provision_started="$(date +%s)"
-          "${SDKMANAGER}" "platform-tools" "platforms;android-36" "build-tools;36.0.0" "emulator" "system-images;android-36;google_apis;x86_64"
-          image_dir="${SDK_ROOT}/system-images/android-36/google_apis/x86_64"
+          "${SDKMANAGER}" "platform-tools" "platforms;android-36" "build-tools;36.0.0" "emulator" "system-images;android-${{ matrix.api }};google_apis;x86_64"
+          image_dir="${SDK_ROOT}/system-images/android-${{ matrix.api }}/google_apis/x86_64"
           test -d "$image_dir"
           image_kib="$(du -sk "$image_dir" | awk '{print $1}')"
           image_revision="$(sed -n 's/^Pkg.Revision=//p' "$image_dir/source.properties" | head -n 1)"
@@ -494,21 +499,21 @@ jobs:
             "configuration_version": "1"
           }
           JSON
-      - name: Start API 36 emulator
+      - name: Start API ${{ matrix.api }} emulator
         run: |
           export ANDROID_AVD_HOME="${HOME}/.android/avd"
           mkdir -p "${ANDROID_AVD_HOME}"
           echo "ANDROID_AVD_HOME=${ANDROID_AVD_HOME}" >> "${GITHUB_ENV}"
-          echo "no" | avdmanager create avd --force --name aura_api_36 --package "system-images;android-36;google_apis;x86_64"
-          test -f "${ANDROID_AVD_HOME}/aura_api_36.ini"
+          echo "no" | avdmanager create avd --force --name aura_api_${{ matrix.api }} --package "system-images;android-${{ matrix.api }};google_apis;x86_64"
+          test -f "${ANDROID_AVD_HOME}/aura_api_${{ matrix.api }}.ini"
           sudo chown "${USER}" /dev/kvm || true
-          nohup emulator -avd aura_api_36 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > /tmp/aura-emulator.log 2>&1 &
+          nohup emulator -avd aura_api_${{ matrix.api }} -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > /tmp/aura-emulator.log 2>&1 &
           echo "AURA_EMULATOR_PID=$!" >> "${GITHUB_ENV}"
       - name: Compile debug APKs while emulator boots
         run: |
           npm run android:sync:debug
           bash scripts/run-android-gradle.sh :app:assembleDebug :app:assembleDebugAndroidTest :notification-test-source:assembleDebug
-      - name: Wait for API 36 emulator readiness
+      - name: Wait for API ${{ matrix.api }} emulator readiness
         run: |
           EMULATOR_PID="${AURA_EMULATOR_PID:?Missing owned emulator PID}"
           DEVICE_READY=false
@@ -545,7 +550,12 @@ jobs:
       - name: Android instrumentation
         run: bash scripts/run-android-gradle.sh :app:connectedDebugAndroidTest
       - name: Listener background recovery
-        run: npm run android:verify:listener-recovery -- --qualify-actual-topology
+        run: |
+          if [[ "$AURA_RECOVERY_API" == 36 ]]; then
+            npm run android:verify:listener-recovery -- --qualify-actual-topology
+          else
+            npm run android:verify:listener-recovery
+          fi
 
   validation-result:
     name: Selected validation gates

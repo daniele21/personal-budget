@@ -1,6 +1,7 @@
 package com.staituned.aura.paymentdetection.listener
 
 import android.content.ComponentName
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.service.notification.NotificationListenerService
@@ -113,7 +114,7 @@ abstract class BaseAuraNotificationListenerService :
             return
         }
 
-        if (generation == PaymentListenerGeneration.LEGACY) {
+        if (generation == PaymentListenerGeneration.LEGACY && Build.VERSION.SDK_INT >= 31) {
             // Best-effort only. Android can ignore this for already-migrated
             // legacy filters; V2 uses a new component with manifest defaults.
             migrateNotificationFilter(
@@ -210,6 +211,14 @@ abstract class BaseAuraNotificationListenerService :
                 delayMillis,
             )
         }
+    }
+
+    override fun requestInstanceUnbind(): Boolean {
+        // The framework Binder operation is synchronous. Do not enqueue an
+        // unbind after the caller has already submitted its rebind.
+        if (!PaymentDetectionListenerRuntime.isRegistered(generation, this)) return false
+        requestUnbind()
+        return true
     }
 
     override fun retireBinding() {

@@ -70,15 +70,21 @@ public class AuraRuntimeInstrumentedTest {
             NetworkSecurityPolicy.getInstance().isCleartextTrafficPermitted()
         );
 
-        PackageInfo packageInfo = appContext.getPackageManager().getPackageInfo(
-            appContext.getPackageName(),
-            android.content.pm.PackageManager.PackageInfoFlags.of(
-                android.content.pm.PackageManager.GET_SERVICES
-                    | android.content.pm.PackageManager.GET_RECEIVERS
-                    | android.content.pm.PackageManager.GET_PROVIDERS
-                    | android.content.pm.PackageManager.MATCH_DISABLED_COMPONENTS
-            )
-        );
+        int flags = android.content.pm.PackageManager.GET_SERVICES
+            | android.content.pm.PackageManager.GET_RECEIVERS
+            | android.content.pm.PackageManager.GET_PROVIDERS
+            | android.content.pm.PackageManager.MATCH_DISABLED_COMPONENTS;
+        PackageInfo packageInfo;
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            packageInfo = appContext.getPackageManager().getPackageInfo(
+                appContext.getPackageName(),
+                android.content.pm.PackageManager.PackageInfoFlags.of(flags)
+            );
+        } else {
+            packageInfo = appContext.getPackageManager().getPackageInfo(
+                appContext.getPackageName(), flags
+            );
+        }
 
         assertNotNull(packageInfo.services);
         android.content.pm.ServiceInfo[] auraServices =
