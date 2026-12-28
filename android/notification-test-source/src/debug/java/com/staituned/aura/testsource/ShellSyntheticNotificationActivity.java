@@ -17,7 +17,8 @@ public final class ShellSyntheticNotificationActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        startActivity(new Intent(this, SyntheticNotificationActivity.class));
+        startActivity(new Intent(this, SyntheticNotificationActivity.class)
+            .putExtra("recovery_request", getIntent().getStringExtra("recovery_request")));
         finish();
     }
 }

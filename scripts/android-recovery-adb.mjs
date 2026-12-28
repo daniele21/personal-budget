@@ -32,3 +32,19 @@ export function executeRecoveryAdb(adb, args, {
     throw failure;
   }
 }
+
+// Wait for work completion, not for Android Activity visibility. The nonce
+// prevents stale probe/notification receipts from satisfying a new command.
+export async function awaitRecoveryReceipt({ request, label, start, read,
+  timeoutMs = 20_000, now = () => performance.now(),
+  sleep = ms => new Promise(resolve => setTimeout(resolve, ms)),
+}) {
+  const deadline = now() + timeoutMs;
+  start(request, timeoutMs);
+  while (now() < deadline) {
+    const remaining = Math.max(1, Math.ceil(deadline - now()));
+    if (read(remaining)?.trim() === request + ':OK') return;
+    if (now() < deadline) await sleep(Math.min(100, deadline - now()));
+  }
+  throw new Error('Recovery receipt timed out: ' + label);
+}

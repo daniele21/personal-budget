@@ -4,6 +4,8 @@ import android.app.Activity
 import android.content.ComponentName
 import android.content.Intent
 import android.os.Bundle
+import android.util.AtomicFile
+import java.io.File
 import com.staituned.aura.paymentdetection.data.NativePurgeReason
 import com.staituned.aura.paymentdetection.data.PaymentDetectionPrivacyStore
 import com.staituned.aura.paymentdetection.data.PaymentDetectionSettingsStore
@@ -29,6 +31,8 @@ class SyntheticPaymentDetectionSetupActivity : Activity() {
             MODE_PRIVATE,
         )
 
+        val request = intent.getStringExtra("recovery_request")
+            ?.takeIf { it.matches(Regex("[0-9a-f]{32}")) }
         try {
             when (intent.getStringExtra(MODE_EXTRA)) {
                 "isolated-prepare" -> callIsolatedProbe("prepareListener")
@@ -59,6 +63,20 @@ class SyntheticPaymentDetectionSetupActivity : Activity() {
                         selectedPackages = setOf(SYNTHETIC_PACKAGE),
                     )
                     postSyntheticNotification()
+                }
+            }
+            // A NoDisplay Activity need not report visibility to ActivityManager.
+            // Acknowledge only after its synchronous work (including probe write)
+            // succeeds, using a fresh host nonce. No financial payload is emitted.
+            if (request != null) {
+                val receipt = AtomicFile(File(filesDir, "aura_recovery_receipt.txt"))
+                val stream = receipt.startWrite()
+                try {
+                    stream.write("$request:OK\n".toByteArray(Charsets.UTF_8))
+                    receipt.finishWrite(stream)
+                } catch (error: Exception) {
+                    receipt.failWrite(stream)
+                    throw error
                 }
             }
         } finally {

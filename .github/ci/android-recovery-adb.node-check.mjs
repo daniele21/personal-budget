@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { executeRecoveryAdb, RecoveryAdbError } from '../../scripts/android-recovery-adb.mjs';
+import { executeRecoveryAdb, RecoveryAdbError, awaitRecoveryReceipt } from '../../scripts/android-recovery-adb.mjs';
 
 test('ADB recovery commands carry a hard deadline and a selected serial', () => {
   const lines = [];
@@ -46,4 +46,30 @@ test('ordinary missing-file exits stay distinguishable from transport failure wi
   }), error => error.kind === 'transport' && !error.message.includes(secret));
   assert.match(lines.join('\n'), /FAIL ADB transport/);
   assert.equal(lines.join('\n').includes(secret), false);
+});
+
+
+test('NoDisplay completion waits for the matching fresh nonce, not a stale result', async () => {
+  let clock = 0;
+  let launches = 0;
+  const receipts = [null, 'old:OK', 'current:OK'];
+  await awaitRecoveryReceipt({
+    request: 'current', label: 'simulate', timeoutMs: 1000,
+    start: request => { assert.equal(request, 'current'); launches++; },
+    read: () => receipts.shift(),
+    now: () => clock, sleep: async ms => { clock += ms; },
+  });
+  assert.equal(launches, 1);
+  assert.equal(receipts.length, 0);
+});
+
+test('missing or stale receipts time out without relaunching the operation', async () => {
+  let clock = 0;
+  let launches = 0;
+  await assert.rejects(awaitRecoveryReceipt({
+    request: 'new', label: 'external notification', timeoutMs: 250,
+    start: () => { launches++; }, read: () => 'old:OK',
+    now: () => clock, sleep: async ms => { clock += ms; },
+  }), /Recovery receipt timed out: external notification/);
+  assert.equal(launches, 1);
 });

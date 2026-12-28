@@ -612,7 +612,7 @@ describe('Android security configuration', () => {
     expect(verifier).toContain('Actual V2 topology rollback preserves grant and encrypted candidate: PASS');
     expect(verifier).toContain('Actual V2 detector persists after UI process death: PASS');
     expect(verifier).toContain('Actual V2 detector rebinds and persists after detector process death: PASS');
-    expect(verifier).toContain('if (dedicatedEmulatorVerified) cleanup()');
+    expect(verifier).toContain('if (dedicatedEmulatorVerified) await cleanup()');
   });
 
   it('keeps listener recovery verification emulator-only and redacted', () => {
@@ -661,6 +661,14 @@ describe('Android security configuration', () => {
     expect(verification).toContain("'am', 'kill', auraPackage");
     expect(verification).not.toContain("'am', 'force-stop', auraPackage");
     expect(verification).toContain('ShellSyntheticNotificationActivity');
+    const noDisplayLaunch = verification.slice(
+      verification.indexOf('async function launchNoDisplay('),
+      verification.indexOf('async function readProbe('),
+    );
+    expect(noDisplayLaunch).toContain('await awaitRecoveryReceipt');
+    expect(noDisplayLaunch).not.toContain("'-W'");
+    expect(noDisplayLaunch).toContain("'--es', 'recovery_request', nonce");
+    expect(harness).toContain('receipt.finishWrite(stream)');
     expect(verification).not.toContain("'run-as',\n      auraPackage");
     expect(verification).toContain('disallow_listener');
     expect(verification).toContain('finally');

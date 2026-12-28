@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import { executeRecoveryAdb } from './android-recovery-adb.mjs';
+import { executeRecoveryAdb, awaitRecoveryReceipt } from './android-recovery-adb.mjs';
 
 const projectDirectory = process.cwd();
 const androidSdk =
@@ -59,9 +59,9 @@ function runAdb(args, options = {}) {
   });
 }
 
-function tryAdb(args) {
+function tryAdb(args, options = {}) {
   try {
-    return runAdb(args, { trace: false });
+    return runAdb(args, { trace: false, ...options });
   } catch (error) {
     // A missing file/PID can be normal; a hung or broken ADB transport cannot.
     // Do not multiply a transport timeout by the number of polling attempts.
@@ -107,34 +107,34 @@ function assertDedicatedEmulator() {
   dedicatedEmulatorVerified = true;
 }
 
-function startHarness(mode, options = {}) {
-  runAdb(
-    [
-      'shell',
-      'am',
-      'start',
-      '-W',
-      '-n',
-      setupComponent,
-      '--es',
-      'mode',
-      mode,
-    ],
-    options,
-  );
+async function launchNoDisplay(component, packageName, extras, label, options = {}) {
+  const request = randomUUID().replaceAll('-', '');
+  console.log('[recovery receipt] BEGIN ' + label);
+  await awaitRecoveryReceipt({
+    request, label, timeoutMs: options.timeoutMs ?? 20_000,
+    start: (nonce, timeoutMs) => runAdb([
+      'shell', 'am', 'start', '-n', component, ...extras,
+      '--es', 'recovery_request', nonce,
+    ], { timeoutMs }),
+    read: remaining => tryAdb([
+      'shell', 'run-as', packageName, 'cat', 'files/aura_recovery_receipt.txt',
+    ], { timeoutMs: Math.min(remaining, 5_000) }),
+  });
+  console.log('[recovery receipt] OK ' + label);
 }
 
-function postSyntheticNotification() {
+async function startHarness(mode, options = {}) {
+  await launchNoDisplay(setupComponent, auraPackage, ['--es', 'mode', mode], 'harness ' + mode, options);
+}
+
+async function postSyntheticNotification() {
   // This debug-only source entrypoint belongs to the external test APK, not
-  // Aura. Starting it verifies listener recovery without first waking Aura UI.
-  runAdb(
-    ['shell', 'am', 'start', '-W', '-n', sourceActivity],
-    { quiet: true },
-  );
+  // Aura. Require its publisher receipt without waking Aura UI.
+  await launchNoDisplay(sourceActivity, sourcePackage, [], 'external notification');
 }
 
-function readProbe() {
-  startHarness('probe');
+async function readProbe() {
+  await startHarness('probe');
   const output = runAdb(
     ['shell', 'run-as', auraPackage, 'cat', probeFile],
     { quiet: true },
@@ -153,7 +153,7 @@ function readProbe() {
 
 async function waitForProbe(predicate, label, attempts = 40) {
   for (let attempt = 0; attempt < attempts; attempt += 1) {
-    const probe = readProbe();
+    const probe = await readProbe();
     if (predicate(probe)) return probe;
     await delay(250);
   }
@@ -257,7 +257,7 @@ async function verifyIsolatedListener() {
   if (isListenerComponentLive(legacyListenerComponent)) {
     throw new Error('Legacy listener must be absent during isolation proof.');
   }
-  startHarness('isolated-prepare');
+  await startHarness('isolated-prepare');
   runAdb(['shell', 'cmd', 'notification', 'allow_listener', isolatedComponent]);
   try {
     await waitForIsolated(
@@ -277,7 +277,7 @@ async function verifyIsolatedListener() {
 
     // Only the external source starts here, never an Aura Activity.
     const before = readIsolatedReceipt();
-    postSyntheticNotification();
+    await postSyntheticNotification();
     await waitForIsolated(() => {
       const receipt = readIsolatedReceipt();
       return receipt?.pid === detectorPid && receipt.callbacks > (before?.callbacks ?? 0) && receipt.pending > 0;
@@ -296,7 +296,7 @@ async function verifyIsolatedListener() {
       return !!pid && pid !== detectorPid && isListenerComponentLive(isolatedComponent);
     }, 'Isolated detector system rebind');
     const recreatedPid = auraProcessPid(isolatedProcess);
-    postSyntheticNotification();
+    await postSyntheticNotification();
     await waitForIsolated(() => {
       const receipt = readIsolatedReceipt();
       return receipt?.pid === recreatedPid && receipt.callbacks > 0 && receipt.pending > 0;
@@ -307,7 +307,7 @@ async function verifyIsolatedListener() {
     console.log('Isolated synthetic listener system rebind and persistence after detector death: PASS');
   } finally {
     bestEffortAdb(['shell', 'cmd', 'notification', 'disallow_listener', isolatedComponent]);
-    startHarness('isolated-cleanup');
+    await startHarness('isolated-cleanup');
   }
 }
 
@@ -328,9 +328,9 @@ async function waitForBoot() {
   throw new Error('Emulator did not finish booting within 120 seconds.');
 }
 
-function cleanup() {
+async function cleanup() {
   try {
-    startHarness('cleanup', { timeoutMs: 5_000 });
+    await startHarness('cleanup', { timeoutMs: 5_000 });
   } catch {
     // Cleanup is deliberately idempotent.
   }
@@ -403,7 +403,7 @@ async function verifyActualDetectorTopology() {
     await topologyCommand('seed');
     runAdb(['shell', 'cmd', 'notification', 'allow_listener', listenerComponent]);
     await waitForListenerLive('Baseline V2 binding');
-    postSyntheticNotification();
+    await postSyntheticNotification();
     await waitForTopology(p => p.pending === 1 && p.connected, 'Baseline synthetic fixture');
     const checkpoint = await topologyCommand('checkpoint');
     assertTopology(checkpoint.sameFixture && !checkpoint.qualified, 'Baseline checkpoint invalid');
@@ -425,7 +425,7 @@ async function verifyActualDetectorTopology() {
     assertTopology(auraProcessPid(qualifiedProcess) === detectorPid && isListenerLive(), 'Actual V2 died with UI');
     // No Aura Activity is started between death, binding check and post.
     await delay(1100);
-    postSyntheticNotification();
+    await postSyntheticNotification();
     await delay(2000);
     const afterUiDeath = await waitForTopology(p => p.selectedCallbacks > upgraded.selectedCallbacks &&
       p.persisted > upgraded.persisted && p.sameFixture, 'Actual V2 persistence after UI death');
@@ -440,7 +440,7 @@ async function verifyActualDetectorTopology() {
     }, 'Actual V2 detector recreation and system binding');
     const recreated = auraProcessPid(qualifiedProcess);
     await delay(1100);
-    postSyntheticNotification();
+    await postSyntheticNotification();
     await delay(2000);
     const afterDetectorDeath = await waitForTopology(p => p.selectedCallbacks > 0 && p.persisted > 0 &&
       p.sameFixture && p.connected, 'Actual V2 persistence after detector death');
@@ -456,7 +456,7 @@ async function verifyActualDetectorTopology() {
     const beforeRevocation = await topologyCommand('probe');
     runAdb(['shell', 'cmd', 'notification', 'disallow_listener', listenerComponent]);
     await waitForListenerNotLive('Actual V2 revocation');
-    postSyntheticNotification();
+    await postSyntheticNotification();
     await delay(1500);
     const revoked = await topologyCommand('probe');
     assertTopology(!revoked.approved && !revoked.connected &&
@@ -496,7 +496,7 @@ async function verifyActualDetectorTopology() {
 
 async function main() {
   assertDedicatedEmulator();
-  cleanup();
+  await cleanup();
 
   run('bash', [
     'scripts/run-android-gradle.sh',
@@ -515,14 +515,14 @@ async function main() {
   ]);
 
   try {
-    startHarness('simulate');
+    await startHarness('simulate');
     await waitForProbe(
       (probe) => Number(probe.exact) >= 1,
       'Initial exact detection',
     );
     console.log('Initial V2 listener detection: PASS');
 
-    const ownershipProbe = readProbe();
+    const ownershipProbe = await readProbe();
     if (
       ownershipProbe.currentConnected !== 'true' ||
       ownershipProbe.legacyConnected === 'true'
@@ -531,7 +531,7 @@ async function main() {
     }
     console.log('V2 exclusively owns Aura runtime listener processing: PASS');
 
-    const beforeBlackout = readProbe();
+    const beforeBlackout = await readProbe();
     runAdb([
       'shell',
       'cmd',
@@ -540,7 +540,7 @@ async function main() {
       listenerComponent,
     ]);
     await waitForListenerNotLive('Listener blackout setup');
-    postSyntheticNotification();
+    await postSyntheticNotification();
     await delay(750);
     runAdb([
       'shell',
@@ -560,12 +560,12 @@ async function main() {
     const recreatedPid = await recreateAuraProcess();
     // Do not open the probe Activity before observing a new PID and a live
     // framework binding. Post from the external source first.
-    postSyntheticNotification();
+    await postSyntheticNotification();
     await delay(3000);
     if (auraProcessPid() !== recreatedPid || !isListenerLive()) {
       throw new Error('Recreated Aura listener did not remain live.');
     }
-    const afterProcessRecreation = readProbe();
+    const afterProcessRecreation = await readProbe();
     if (
       auraProcessPid() !== recreatedPid ||
       afterProcessRecreation.currentConnected !== 'true' ||
@@ -581,9 +581,9 @@ async function main() {
     runAdb(['reboot'], { quiet: true });
     await waitForBoot();
     await waitForListenerLive('Listener system rebind after emulator reboot');
-    postSyntheticNotification();
+    await postSyntheticNotification();
     await delay(1500);
-    const afterReboot = readProbe();
+    const afterReboot = await readProbe();
     if (Number(afterReboot.exact) < 1) {
       throw new Error(
         'Detection after emulator reboot failed before Aura UI restart.',
@@ -591,7 +591,7 @@ async function main() {
     }
     console.log(`API ${expectedApi} background reboot recovery: PASS`);
 
-    const beforeRevocation = readProbe();
+    const beforeRevocation = await readProbe();
     runAdb([
       'shell',
       'cmd',
@@ -600,9 +600,9 @@ async function main() {
       listenerComponent,
     ]);
     await delay(500);
-    postSyntheticNotification();
+    await postSyntheticNotification();
     await delay(1500);
-    const afterRevocation = readProbe();
+    const afterRevocation = await readProbe();
     if (afterRevocation.exact !== beforeRevocation.exact) {
       throw new Error('A notification was processed after listener revocation.');
     }
@@ -610,13 +610,13 @@ async function main() {
 
     await verifyIsolatedListener();
   } finally {
-    cleanup();
+    await cleanup();
   }
   if (process.argv.includes('--qualify-actual-topology')) await verifyActualDetectorTopology();
 }
 
-main().catch((error) => {
-  if (dedicatedEmulatorVerified) cleanup();
+main().catch(async (error) => {
+  if (dedicatedEmulatorVerified) await cleanup();
   console.error(error instanceof Error ? error.message : error);
   process.exitCode = 1;
 });
