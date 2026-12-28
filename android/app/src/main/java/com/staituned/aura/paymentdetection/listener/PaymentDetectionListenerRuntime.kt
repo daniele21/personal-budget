@@ -42,6 +42,9 @@ internal data class PaymentListenerDiagnosticsSnapshot(
     val activeSnapshotFailures: Int,
     val activeSupportedNotifications: Int,
     val activeSelectedNotifications: Int,
+    val lastSnapshotSupported: Int,
+    val lastSnapshotEligible: Int,
+    val lastSnapshotReplaySelected: Int,
     val selectedCallbacks: Int,
     val activeNotificationReplays: Int,
     val processedEnvelopes: Int,
@@ -110,6 +113,9 @@ internal object PaymentDetectionListenerRuntime {
     private val activeSnapshotFailures = AtomicInteger(0)
     private val activeSupportedNotifications = AtomicInteger(0)
     private val activeSelectedNotifications = AtomicInteger(0)
+    private var lastSnapshotSupported = 0
+    private var lastSnapshotEligible = 0
+    private var lastSnapshotReplaySelected = 0
     private val selectedCallbacks = AtomicInteger(0)
     private val activeNotificationReplays = AtomicInteger(0)
     private val updatedCandidates = AtomicInteger(0)
@@ -275,7 +281,11 @@ internal object PaymentDetectionListenerRuntime {
     }
 
     /** Successful active snapshots cannot prove delivery of posted callbacks. */
-    fun markActiveSnapshotRead(supportedCount: Int, selectedCount: Int) {
+    @Synchronized
+    fun markActiveSnapshotRead(supportedCount: Int, selectedCount: Int, replaySelectedCount: Int = 0) {
+        lastSnapshotSupported = supportedCount
+        lastSnapshotEligible = selectedCount
+        lastSnapshotReplaySelected = replaySelectedCount
         activeSnapshotReads.incrementAndGet()
         activeSupportedNotifications.addAndGet(supportedCount)
         activeSelectedNotifications.addAndGet(selectedCount)
@@ -405,6 +415,7 @@ internal object PaymentDetectionListenerRuntime {
         if (posted) postedAlerts.incrementAndGet() else failedAlerts.incrementAndGet()
     }
 
+    @Synchronized
     fun diagnosticsSnapshot() = PaymentListenerDiagnosticsSnapshot(
         recoveryAttempts = recoveryAttempts.get(),
         recoveryBindRequestsSubmitted = recoveryBindRequestsSubmitted.get(),
@@ -423,6 +434,9 @@ internal object PaymentDetectionListenerRuntime {
         activeSnapshotFailures = activeSnapshotFailures.get(),
         activeSupportedNotifications = activeSupportedNotifications.get(),
         activeSelectedNotifications = activeSelectedNotifications.get(),
+        lastSnapshotSupported = lastSnapshotSupported,
+        lastSnapshotEligible = lastSnapshotEligible,
+        lastSnapshotReplaySelected = lastSnapshotReplaySelected,
         selectedCallbacks = selectedCallbacks.get(),
         activeNotificationReplays = activeNotificationReplays.get(),
         processedEnvelopes = acceptedEnvelopes.get(),
@@ -449,6 +463,7 @@ internal object PaymentDetectionListenerRuntime {
     fun persistenceFailureCount(): Int = persistenceFailures.get()
 
     /** Also called at account boundaries so counters cannot span two owners. */
+    @Synchronized
     fun resetDiagnostics() {
         // Owner/process diagnostic boundaries cannot inherit a pending bind.
         missingEndpointBindLimiter.clearAll()
@@ -469,6 +484,9 @@ internal object PaymentDetectionListenerRuntime {
         activeSnapshotFailures.set(0)
         activeSupportedNotifications.set(0)
         activeSelectedNotifications.set(0)
+        lastSnapshotSupported = 0
+        lastSnapshotEligible = 0
+        lastSnapshotReplaySelected = 0
         selectedCallbacks.set(0)
         activeNotificationReplays.set(0)
         acceptedEnvelopes.set(0)

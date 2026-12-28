@@ -11,7 +11,7 @@ import { ConfirmDialog } from '../ConfirmDialog';
 import { Button, Switch } from '../ui';
 import { useToast } from '../Toast';
 import { usePaymentDetection } from '../../state/PaymentDetectionProvider';
-import { classifyRestoreStatus, restorePaymentDetection, type RestoreResult } from './restorePaymentDetection';
+import { classifyRestoreStatus, restorePaymentDetection, scanExistingNotifications, type RestoreResult } from './restorePaymentDetection';
 
 export function PaymentDetectionSettings() {
   const {
@@ -34,6 +34,7 @@ export function PaymentDetectionSettings() {
   const [showDelete, setShowDelete] = useState(false);
   const [busy, setBusy] = useState(false);
   const [restoreResult, setRestoreResult] = useState<RestoreResult | 'checking' | 'awaiting-access' | null>(null);
+  const [scanResult, setScanResult] = useState<RestoreResult | 'checking' | null>(null);
   const restoreController = useRef<AbortController | null>(null);
   const accessOpenedAt = useRef<number | null>(null);
 
@@ -133,6 +134,7 @@ export function PaymentDetectionSettings() {
     const controller = new AbortController();
     restoreController.current = controller;
     setBusy(true);
+    setScanResult(null);
     setRestoreResult('checking');
     try {
       const result = await restorePaymentDetection(refreshDiagnostics, controller.signal);
@@ -143,9 +145,26 @@ export function PaymentDetectionSettings() {
     }
   };
 
+  const handleScan = async () => {
+    if (restoreController.current || busy || !listenerReady) return;
+    const controller = new AbortController();
+    restoreController.current = controller;
+    setBusy(true);
+    setRestoreResult(null);
+    setScanResult('checking');
+    try {
+      const result = await scanExistingNotifications(refreshDiagnostics, controller.signal);
+      if (!controller.signal.aborted) setScanResult(result);
+    } finally {
+      if (restoreController.current === controller) restoreController.current = null;
+      if (!controller.signal.aborted) setBusy(false);
+    }
+  };
+
   const handleRestoreAccess = async () => {
     setBusy(true);
     accessOpenedAt.current = Date.now();
+    setScanResult(null);
     setRestoreResult('awaiting-access');
     try {
       await openNotificationAccessSettings();
@@ -343,8 +362,57 @@ export function PaymentDetectionSettings() {
                 >
                   {restoreResult === 'checking' ? 'Checking payment detection…' :
                     restoreResult === 'awaiting-access' ? 'Verify restoration' :
-                      listenerReady && snapshotVerified ? 'Scan existing notifications' : 'Restore payment detection'}
+                      'Restore payment detection'}
                 </Button>
+                <Button
+                  fullWidth
+                  variant="secondary"
+                  disabled={busy || !listenerReady || !accessGranted}
+                  onClick={() => void handleScan()}
+                >
+                  {scanResult === 'checking' ? 'Scanning notifications…' : 'Scan existing notifications'}
+                </Button>
+                {!listenerReady && (
+                  <p className="text-xs text-on-surface-variant">
+                    Restore the Android connection before scanning existing notifications.
+                  </p>
+                )}
+                {scanResult === 'checking' && (
+                  <p role="status" className="text-xs text-on-surface-variant">Checking notifications visible to Android.</p>
+                )}
+                {scanResult === 'verified' && snapshotVerified && (
+                  <div role="status" className="space-y-2 rounded-xl bg-surface-container-low p-3 text-xs text-on-surface-variant">
+                    <p className="font-bold text-on-surface">Latest verified notification scan</p>
+                    {status.diagnostics?.lastSnapshotSupported != null &&
+                    status.diagnostics.lastSnapshotEligible != null &&
+                    status.diagnostics.lastSnapshotReplaySelected != null ? (
+                      <>
+                        <dl className="space-y-1">
+                          <div className="flex justify-between gap-2"><dt>Supported notifications found</dt><dd className="font-bold tabular-nums">{status.diagnostics.lastSnapshotSupported}</dd></div>
+                          <div className="flex justify-between gap-2"><dt>Eligible notifications</dt><dd className="font-bold tabular-nums">{status.diagnostics.lastSnapshotEligible}</dd></div>
+                          <div className="flex justify-between gap-2"><dt>Selected for reprocessing</dt><dd className="font-bold tabular-nums">{status.diagnostics.lastSnapshotReplaySelected}</dd></div>
+                        </dl>
+                        <p>
+                          {status.diagnostics.lastSnapshotSupported === 0
+                            ? 'Android did not expose any supported notifications in this read.'
+                            : status.diagnostics.lastSnapshotEligible === 0
+                              ? 'Visible notifications were outside the recovery window or from unselected apps.'
+                              : status.diagnostics.lastSnapshotReplaySelected === 0
+                                ? 'No new replay was selected; eligible notifications may already have been processed.'
+                                : 'Selected notifications are processed asynchronously. This count does not confirm new payments.'}
+                        </p>
+                      </>
+                    ) : <p>This Android build does not provide per-snapshot counts.</p>}
+                    <p>Pending payments now: {candidates.length}. This is the current queue, not a count recovered by this scan.</p>
+                    <p>See local diagnostics for session-wide processing, ignored payments and duplicates.</p>
+                  </div>
+                )}
+                {scanResult && scanResult !== 'checking' && scanResult !== 'cancelled' &&
+                  (scanResult !== 'verified' || !snapshotVerified) && (
+                  <p role="status" className="text-xs text-on-surface-variant">
+                    Notification scan could not be verified. Restore payment detection or review Android access.
+                  </p>
+                )}
                 {restoreResult === 'checking' && (
                   <p role="status" className="text-xs text-on-surface-variant">
                     Checking Android binding and active notifications. No payment data is deleted.

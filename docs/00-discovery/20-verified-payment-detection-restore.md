@@ -17,7 +17,13 @@ A connected RECONCILED snapshot with positive snapshot count is the only
 verified outcome. A zero-start stall or missing access leads to user-controlled
 V2 access review; existing resume health refresh may verify restoration.
 No permission toggling by the app, forced restart, data deletion, or change to
-source selection. Scan existing notifications shares the same path. A snapshot
+source selection. Restore and Scan existing notifications are separate controls.
+Scan is available with a connected listener and performs one bounded native
+status probe. Both share the canonical recovery path. The most recent successful
+snapshot reports supported, eligible and replay-selected counts, not cumulative
+counts or completed processing. Pending queue and session-wide parser counters
+are not attributed to an individual scan. Older builds report unavailable
+per-snapshot counts; owner/process resets clear the new counters. A snapshot
 does not guarantee future callbacks or recover removed notifications.
 
 ## Remaining production work

@@ -37,6 +37,27 @@ class PaymentDetectionListenerRuntimeDiagnosticsTest {
     }
 
     @Test
+    fun latestSnapshotCountsAreNotCumulativeAndResetAtOwnerBoundary() {
+        PaymentDetectionListenerRuntime.resetDiagnostics()
+        try {
+            PaymentDetectionListenerRuntime.markActiveSnapshotRead(3, 2, 1)
+            PaymentDetectionListenerRuntime.markActiveSnapshotRead(2, 1, 0)
+            val snapshot = PaymentDetectionListenerRuntime.diagnosticsSnapshot()
+            assertEquals(5, snapshot.activeSupportedNotifications)
+            assertEquals(2, snapshot.lastSnapshotSupported)
+            assertEquals(1, snapshot.lastSnapshotEligible)
+            assertEquals(0, snapshot.lastSnapshotReplaySelected)
+            assertEquals(0, snapshot.processedEnvelopes)
+        } finally {
+            PaymentDetectionListenerRuntime.resetDiagnostics()
+        }
+        val cleared = PaymentDetectionListenerRuntime.diagnosticsSnapshot()
+        assertEquals(0, cleared.lastSnapshotSupported)
+        assertEquals(0, cleared.lastSnapshotEligible)
+        assertEquals(0, cleared.lastSnapshotReplaySelected)
+    }
+
+    @Test
     fun recoveryOutcomeDoesNotInventSuccessfulSnapshotReads() {
         PaymentDetectionListenerRuntime.resetDiagnostics()
         try {

@@ -51,6 +51,20 @@ function delay(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+/** One explicit scan uses the canonical native status/reconciliation path. */
+export async function scanExistingNotifications(
+  probe: () => Promise<NativePaymentDetectionStatus>,
+  signal: AbortSignal,
+): Promise<RestoreResult> {
+  try {
+    if (signal.aborted) return 'cancelled';
+    const status = await bounded(probe(), signal, 5000);
+    return signal.aborted ? 'cancelled' : classifyRestoreStatus(status);
+  } catch {
+    return signal.aborted ? 'cancelled' : 'unavailable';
+  }
+}
+
 export async function restorePaymentDetection(
   probe: () => Promise<NativePaymentDetectionStatus>,
   signal: AbortSignal,

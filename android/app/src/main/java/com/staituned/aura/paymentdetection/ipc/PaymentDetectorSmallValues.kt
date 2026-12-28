@@ -106,6 +106,9 @@ internal object PaymentDetectorSmallValues {
         putInt("activeSnapshotFailures", value.activeSnapshotFailures)
         putInt("activeSupportedNotifications", value.activeSupportedNotifications)
         putInt("activeSelectedNotifications", value.activeSelectedNotifications)
+        putInt("lastSnapshotSupported", value.lastSnapshotSupported)
+        putInt("lastSnapshotEligible", value.lastSnapshotEligible)
+        putInt("lastSnapshotReplaySelected", value.lastSnapshotReplaySelected)
         putInt("selectedCallbacks", value.selectedCallbacks)
         putInt("activeNotificationReplays", value.activeNotificationReplays)
         putInt("processedEnvelopes", value.processedEnvelopes)
@@ -141,6 +144,9 @@ internal object PaymentDetectorSmallValues {
         "activeSnapshotFailures",
         "activeSupportedNotifications",
         "activeSelectedNotifications",
+        "lastSnapshotSupported",
+        "lastSnapshotEligible",
+        "lastSnapshotReplaySelected",
         "selectedCallbacks",
         "activeNotificationReplays",
         "processedEnvelopes",
@@ -175,6 +181,9 @@ internal object PaymentDetectorSmallValues {
             activeSnapshotFailures = integer("activeSnapshotFailures").also { require(it >= 0) },
             activeSupportedNotifications = integer("activeSupportedNotifications").also { require(it >= 0) },
             activeSelectedNotifications = integer("activeSelectedNotifications").also { require(it >= 0) },
+            lastSnapshotSupported = integer("lastSnapshotSupported").also { require(it >= 0) },
+            lastSnapshotEligible = integer("lastSnapshotEligible").also { require(it >= 0) },
+            lastSnapshotReplaySelected = integer("lastSnapshotReplaySelected").also { require(it >= 0) },
             selectedCallbacks = integer("selectedCallbacks").also { require(it >= 0) },
             activeNotificationReplays = integer("activeNotificationReplays").also { require(it >= 0) },
             processedEnvelopes = integer("processedEnvelopes").also { require(it >= 0) },

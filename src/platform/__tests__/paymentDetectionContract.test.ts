@@ -69,6 +69,10 @@ describe('TypeScript/Kotlin payment detection contract', () => {
       expect(plugin).toContain(`put("${field}",`);
       expect(typescript).toContain(`${field}: number`);
     }
+    for (const field of ['lastSnapshotSupported', 'lastSnapshotEligible', 'lastSnapshotReplaySelected']) {
+      expect(plugin).toContain(`put("${field}",`);
+      expect(typescript).toContain(`${field}?: number`);
+    }
     expect(mapper).not.toMatch(
       /put\("(?:title|text|bigText|matchedRuleId|ruleVersion|technicalFingerprint|semanticFingerprint)"/,
     );
