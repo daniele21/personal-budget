@@ -33,18 +33,16 @@ export function executeRecoveryAdb(adb, args, {
   }
 }
 
-// Wait for work completion, not for Android Activity visibility. The nonce
-// prevents stale probe/notification receipts from satisfying a new command.
-export async function awaitRecoveryReceipt({ request, label, start, read,
-  timeoutMs = 20_000, now = () => performance.now(),
-  sleep = ms => new Promise(resolve => setTimeout(resolve, ms)),
-}) {
-  const deadline = now() + timeoutMs;
-  start(request, timeoutMs);
-  while (now() < deadline) {
-    const remaining = Math.max(1, Math.ceil(deadline - now()));
-    if (read(remaining)?.trim() === request + ':OK') return;
-    if (now() < deadline) await sleep(Math.min(100, deadline - now()));
-  }
-  throw new Error('Recovery receipt timed out: ' + label);
+// Android's ordered shell broadcast waits for the receiver result, not an
+// Activity window. A shell exit of zero alone is not proof of execution.
+export function invokeRecoveryBroadcast(runAdb, component, request, mode, timeoutMs = 20_000) {
+  if (!/^[0-9a-f]{32}$/.test(request)) throw new Error('Invalid synthetic recovery nonce.');
+  const output = runAdb([
+    'shell', 'am', 'broadcast', '-f', '0x20', '--receiver-foreground',
+    '-a', 'com.staituned.aura.test.RECOVERY', '-n', component,
+    '--es', 'recovery_request', request, '--es', 'mode', mode,
+  ], { timeoutMs });
+  const result = output.split(/\r?\n/).some(line =>
+    line.trim() === 'Broadcast completed: result=-1, data="' + request + ':OK"');
+  if (!result) throw new Error('Synthetic recovery broadcast did not acknowledge: ' + mode);
 }

@@ -623,7 +623,7 @@ describe('Android security configuration', () => {
       'scripts/verify-android-listener-recovery.mjs',
     );
     const harness = readProjectFile(
-      'android/app/src/debug/java/com/staituned/aura/SyntheticPaymentDetectionSetupActivity.kt',
+      'android/app/src/debug/java/com/staituned/aura/SyntheticRecoveryHarness.kt',
     );
 
     expect(packageManifest.scripts['android:verify:listener-recovery']).toContain(
@@ -660,15 +660,26 @@ describe('Android security configuration', () => {
     );
     expect(verification).toContain("'am', 'kill', auraPackage");
     expect(verification).not.toContain("'am', 'force-stop', auraPackage");
-    expect(verification).toContain('ShellSyntheticNotificationActivity');
-    const noDisplayLaunch = verification.slice(
-      verification.indexOf('async function launchNoDisplay('),
-      verification.indexOf('async function readProbe('),
-    );
-    expect(noDisplayLaunch).toContain('await awaitRecoveryReceipt');
-    expect(noDisplayLaunch).not.toContain("'-W'");
-    expect(noDisplayLaunch).toContain("'--es', 'recovery_request', nonce");
-    expect(harness).toContain('receipt.finishWrite(stream)');
+    expect(verification).toContain('SyntheticNotificationRecoveryReceiver');
+    expect(verification).toContain('SyntheticRecoveryReceiver');
+    expect(verification).toContain('invokeRecoveryBroadcast(runAdb, setupComponent');
+    expect(verification).toContain('invokeRecoveryBroadcast(runAdb, sourceReceiver');
+    const transport = readProjectFile('scripts/android-recovery-adb.mjs');
+    expect(transport).toContain("'shell', 'am', 'broadcast'");
+    expect(transport).toContain('Broadcast completed: result=-1, data="');
+    expect(transport).toContain("'--es', 'recovery_request', request");
+    const receiver = readProjectFile('android/app/src/debug/java/com/staituned/aura/SyntheticRecoveryReceiver.kt');
+    expect(receiver).toContain('isOrderedBroadcast');
+    expect(receiver).toContain('pending.setResult(Activity.RESULT_OK');
+    expect(receiver).toContain('pending.finish()');
+    const debugManifest = readProjectFile('android/app/src/debug/AndroidManifest.xml');
+    const mainManifest = readProjectFile('android/app/src/main/AndroidManifest.xml');
+    const qualifiedManifest = readProjectFile('android/app/src/detectorQualification/AndroidManifest.xml');
+    const sourceManifest = readProjectFile('android/notification-test-source/src/debug/AndroidManifest.xml');
+    expect(debugManifest).toMatch(/<receiver\s+android:name="\.SyntheticRecoveryReceiver"\s+android:exported="true"\s+android:permission="android.permission.DUMP"\s*\/>/);
+    expect(sourceManifest).toMatch(/<receiver\s+android:name="\.SyntheticNotificationRecoveryReceiver"\s+android:exported="true"\s+android:permission="android.permission.DUMP"\s*\/>/);
+    expect(mainManifest).not.toContain('SyntheticRecoveryReceiver');
+    expect(qualifiedManifest).not.toContain('SyntheticRecoveryReceiver');
     expect(verification).not.toContain("'run-as',\n      auraPackage");
     expect(verification).toContain('disallow_listener');
     expect(verification).toContain('finally');

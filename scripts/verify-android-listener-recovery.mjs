@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import { executeRecoveryAdb, awaitRecoveryReceipt } from './android-recovery-adb.mjs';
+import { executeRecoveryAdb, invokeRecoveryBroadcast } from './android-recovery-adb.mjs';
 
 const projectDirectory = process.cwd();
 const androidSdk =
@@ -14,8 +14,8 @@ const androidSdk =
 const adb = `${androidSdk}/platform-tools/adb`;
 const auraPackage = 'com.staituned.aura.debug';
 const sourcePackage = 'com.staituned.aura.syntheticnotifications';
-const sourceActivity =
-  `${sourcePackage}/com.staituned.aura.testsource.ShellSyntheticNotificationActivity`;
+const sourceReceiver =
+  `${sourcePackage}/com.staituned.aura.testsource.SyntheticNotificationRecoveryReceiver`;
 const listenerClass =
   'com.staituned.aura.paymentdetection.listener.AuraNotificationListenerServiceV2';
 const legacyListenerClass =
@@ -23,7 +23,7 @@ const legacyListenerClass =
 const listenerComponent = `${auraPackage}/${listenerClass}`;
 const legacyListenerComponent = `${auraPackage}/${legacyListenerClass}`;
 const setupComponent =
-  `${auraPackage}/com.staituned.aura.SyntheticPaymentDetectionSetupActivity`;
+  `${auraPackage}/com.staituned.aura.SyntheticRecoveryReceiver`;
 const auraApk = 'android/app/build/outputs/apk/debug/app-debug.apk';
 const sourceApk =
   'android/notification-test-source/build/outputs/apk/debug/' +
@@ -107,30 +107,13 @@ function assertDedicatedEmulator() {
   dedicatedEmulatorVerified = true;
 }
 
-async function launchNoDisplay(component, packageName, extras, label, options = {}) {
-  const request = randomUUID().replaceAll('-', '');
-  console.log('[recovery receipt] BEGIN ' + label);
-  await awaitRecoveryReceipt({
-    request, label, timeoutMs: options.timeoutMs ?? 20_000,
-    start: (nonce, timeoutMs) => runAdb([
-      'shell', 'am', 'start', '-n', component, ...extras,
-      '--es', 'recovery_request', nonce,
-    ], { timeoutMs }),
-    read: remaining => tryAdb([
-      'shell', 'run-as', packageName, 'cat', 'files/aura_recovery_receipt.txt',
-    ], { timeoutMs: Math.min(remaining, 5_000) }),
-  });
-  console.log('[recovery receipt] OK ' + label);
-}
-
 async function startHarness(mode, options = {}) {
-  await launchNoDisplay(setupComponent, auraPackage, ['--es', 'mode', mode], 'harness ' + mode, options);
+  invokeRecoveryBroadcast(runAdb, setupComponent, randomUUID().replaceAll('-', ''), mode, options.timeoutMs);
 }
 
 async function postSyntheticNotification() {
-  // This debug-only source entrypoint belongs to the external test APK, not
-  // Aura. Require its publisher receipt without waking Aura UI.
-  await launchNoDisplay(sourceActivity, sourcePackage, [], 'external notification');
+  // The explicit external source publishes without launching Aura or any Activity.
+  invokeRecoveryBroadcast(runAdb, sourceReceiver, randomUUID().replaceAll('-', ''), 'post');
 }
 
 async function readProbe() {
@@ -515,7 +498,9 @@ async function main() {
   ]);
 
   try {
-    await startHarness('simulate');
+    await startHarness('seed');
+    await waitForListenerLive('Initial V2 framework binding');
+    await postSyntheticNotification();
     await waitForProbe(
       (probe) => Number(probe.exact) >= 1,
       'Initial exact detection',
@@ -558,7 +543,7 @@ async function main() {
     console.log('Missed active payment reconciliation: PASS');
 
     const recreatedPid = await recreateAuraProcess();
-    // Do not open the probe Activity before observing a new PID and a live
+    // Do not invoke the probe receiver before observing a new PID and a live
     // framework binding. Post from the external source first.
     await postSyntheticNotification();
     await delay(3000);

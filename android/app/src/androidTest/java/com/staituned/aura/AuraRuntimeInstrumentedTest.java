@@ -11,6 +11,9 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.ResolveInfo;
 import android.net.Uri;
+import android.os.ParcelFileDescriptor;
+import java.io.ByteArrayOutputStream;
+import java.util.UUID;
 import android.security.NetworkSecurityPolicy;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -60,7 +63,36 @@ public class AuraRuntimeInstrumentedTest {
     }
 
     @Test
-    public void runtimeDisablesCleartextAndExportsNoBackgroundComponents()
+    public void repeatedOrderedShellProbesAcknowledgeFreshRequests() throws Exception {
+        Context app = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        String previous = null;
+        for (int i = 0; i < 3; i++) {
+            String request = UUID.randomUUID().toString().replace("-", "");
+            String result = shellProbe(app.getPackageName(), request, "probe");
+            assertTrue(result.contains("Broadcast completed: result=-1, data=\"" + request + ":OK\""));
+            if (previous != null) assertFalse(result.contains(previous + ":OK"));
+            previous = request;
+        }
+        String invalidRequest = UUID.randomUUID().toString().replace("-", "");
+        assertFalse(shellProbe(app.getPackageName(), invalidRequest, "unknown").contains(invalidRequest + ":OK"));
+    }
+
+    private String shellProbe(String packageName, String request, String mode) throws Exception {
+        String command = "am broadcast -f 0x20 --receiver-foreground -a com.staituned.aura.test.RECOVERY -n "
+            + packageName + "/com.staituned.aura.SyntheticRecoveryReceiver --es recovery_request "
+            + request + " --es mode " + mode;
+        ParcelFileDescriptor descriptor = InstrumentationRegistry.getInstrumentation()
+            .getUiAutomation().executeShellCommand(command);
+        try (ParcelFileDescriptor.AutoCloseInputStream in = new ParcelFileDescriptor.AutoCloseInputStream(descriptor);
+             ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[1024];
+            for (int n; (n = in.read(buffer)) != -1;) output.write(buffer, 0, n);
+            return output.toString("UTF-8");
+        }
+    }
+
+    @Test
+    public void runtimeDisablesCleartextAndExportsNoProductBackgroundComponents()
         throws Exception {
         Context appContext =
             InstrumentationRegistry.getInstrumentation().getTargetContext();
@@ -119,15 +151,14 @@ public class AuraRuntimeInstrumentedTest {
                 : appContext.getPackageName();
             assertEquals("Unexpected listener process.", expectedProcess, service.processName);
         }
-        assertFalse(
-            "M3 must not introduce an exported Aura-owned receiver.",
-            packageInfo.receivers != null
-                && java.util.Arrays.stream(packageInfo.receivers)
-                    .anyMatch(receiver ->
-                        receiver.name.startsWith("com.staituned.aura.")
-                            && receiver.exported
-                    )
-        );
+        android.content.pm.ActivityInfo[] exportedAuraReceivers =
+            java.util.Arrays.stream(packageInfo.receivers)
+                .filter(receiver -> receiver.name.startsWith("com.staituned.aura.") && receiver.exported)
+                .toArray(android.content.pm.ActivityInfo[]::new);
+        assertEquals("Only the debug shell recovery receiver may be exported.", 1, exportedAuraReceivers.length);
+        assertEquals("com.staituned.aura.SyntheticRecoveryReceiver", exportedAuraReceivers[0].name);
+        assertEquals("android.permission.DUMP", exportedAuraReceivers[0].permission);
+        assertEquals(appContext.getPackageName(), exportedAuraReceivers[0].processName);
         assertFalse(
             "The Aura FileProvider must remain non-exported.",
             packageInfo.providers != null

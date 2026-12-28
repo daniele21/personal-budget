@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { executeRecoveryAdb, RecoveryAdbError, awaitRecoveryReceipt } from '../../scripts/android-recovery-adb.mjs';
+import { executeRecoveryAdb, RecoveryAdbError, invokeRecoveryBroadcast } from '../../scripts/android-recovery-adb.mjs';
 
 test('ADB recovery commands carry a hard deadline and a selected serial', () => {
   const lines = [];
@@ -49,27 +49,27 @@ test('ordinary missing-file exits stay distinguishable from transport failure wi
 });
 
 
-test('NoDisplay completion waits for the matching fresh nonce, not a stale result', async () => {
-  let clock = 0;
-  let launches = 0;
-  const receipts = [null, 'old:OK', 'current:OK'];
-  await awaitRecoveryReceipt({
-    request: 'current', label: 'simulate', timeoutMs: 1000,
-    start: request => { assert.equal(request, 'current'); launches++; },
-    read: () => receipts.shift(),
-    now: () => clock, sleep: async ms => { clock += ms; },
-  });
-  assert.equal(launches, 1);
-  assert.equal(receipts.length, 0);
+test('ordered broadcast acknowledges each distinct command without Activity launch or polling', () => {
+  const calls = [];
+  const first = 'a'.repeat(32), second = 'b'.repeat(32);
+  const component = 'synthetic/.Receiver';
+  const run = (args, options) => {
+    calls.push(args);
+    assert.equal(options.timeoutMs, 20_000);
+    assert.equal(args.includes('start'), false);
+    assert.equal(args.includes('-W'), false);
+    const nonce = args[args.indexOf('recovery_request') + 1];
+    return 'Broadcast completed: result=-1, data="' + nonce + ':OK"\r\n';
+  };
+  invokeRecoveryBroadcast(run, component, first, 'seed');
+  invokeRecoveryBroadcast(run, component, second, 'probe');
+  assert.equal(calls.length, 2);
+  assert.notDeepEqual(calls[0], calls[1]);
 });
 
-test('missing or stale receipts time out without relaunching the operation', async () => {
-  let clock = 0;
-  let launches = 0;
-  await assert.rejects(awaitRecoveryReceipt({
-    request: 'new', label: 'external notification', timeoutMs: 250,
-    start: () => { launches++; }, read: () => 'old:OK',
-    now: () => clock, sleep: async ms => { clock += ms; },
-  }), /Recovery receipt timed out: external notification/);
-  assert.equal(launches, 1);
+test('missing, failed or stale ordered broadcast results fail closed', () => {
+  const nonce = 'c'.repeat(32);
+  for (const result of ['Broadcast completed: result=0', 'Broadcast completed: result=-1, data="' + 'd'.repeat(32) + ':OK"', 'Broadcast completed: result=0, data="' + nonce + ':FAILED"']) {
+    assert.throws(() => invokeRecoveryBroadcast(() => result, 'synthetic/.Receiver', nonce, 'post'), /did not acknowledge: post/);
+  }
 });
