@@ -11,6 +11,7 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(NativeGoogleAuthPlugin.class);
         registerPlugin(NativeAppRuntimePlugin.class);
+        registerPlugin(FinancialFilePlugin.class);
         registerPlugin(NativeLocalNotificationsPlugin.class);
         registerPlugin(PaymentDetectionPrivacyPlugin.class);
         super.onCreate(savedInstanceState);
