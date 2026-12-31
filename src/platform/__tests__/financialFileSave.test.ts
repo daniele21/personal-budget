@@ -12,6 +12,14 @@ describe('financial file delivery', () => {
   });
   const blob = new Blob(['abc'], { type: 'text/csv' });
   const filename = 'Aura_2026-01-01_2026-01-31.csv';
+  it('rejects empty files before opening any destination', async () => {
+    for (const isNative of [false, true]) {
+      native.isNative.mockReturnValue(isNative);
+      await expect(saveFinancialFile(new Blob([]), filename, 'text/csv')).rejects.toThrow('empty');
+    }
+    expect(native.download).not.toHaveBeenCalled();
+    expect(native.save).not.toHaveBeenCalled();
+  });
   it('distinguishes browser download dispatch from confirmed save', async () => {
     await expect(saveFinancialFile(blob, filename, 'text/csv')).resolves.toBe('download-started');
     expect(native.download).toHaveBeenCalledWith(blob, filename);
