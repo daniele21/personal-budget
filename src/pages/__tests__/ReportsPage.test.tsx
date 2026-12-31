@@ -10,11 +10,21 @@ const setReportsAnalyticsLens = vi.fn();
 vi.mock('../../state/PreferencesProvider', () => ({
   usePreferences: () => ({ reportsAnalyticsLens: 'actual', setReportsAnalyticsLens }),
 }));
+vi.mock('../../state/AppDataProvider', () => ({ useAppData: () => ({ state: { transactions: [], budgets: [], recurring: [] } }) }));
 vi.mock('../InsightsPage', () => ({ InsightsPage: () => <div>Overview content</div> }));
 vi.mock('../ComparePage', () => ({ ComparePage: () => <div>Compare content</div> }));
 vi.mock('../YearReviewPage', () => ({ YearReviewPage: () => <div>Year content</div> }));
 
 describe('ReportsPage view options', () => {
+  it('opens the financial export sheet and allows a custom range', async () => {
+    const user = userEvent.setup();
+    render(<MemoryRouter><ReportsPage view="overview" /></MemoryRouter>);
+    await user.click(screen.getByRole('button', { name: 'Export report' }));
+    expect(screen.getByRole('dialog', { name: 'Export report' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Custom' }));
+    expect(screen.getByLabelText('Start date')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Export Excel' })).toBeDisabled();
+  });
   it('keeps the active lens visible and reveals the full lens control in a bottom sheet', async () => {
     const user = userEvent.setup();
     render(<MemoryRouter><ReportsPage view="overview" /></MemoryRouter>);

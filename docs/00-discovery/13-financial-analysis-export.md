@@ -1,0 +1,11 @@
+# Financial analysis export V1
+
+Status: implementation candidate; automated and device evidence pending.
+
+Reports opens an independent export sheet with local inclusive calendar dates, presets and explicit custom range. Excel contains Overview, Transactions RAW, Monthly analysis, Categories, Category by month, Recurring, Budgets, Payment methods and Metadata. CSV is the same RAW dataset, independent of the analytics lens. Every stored transaction within the dates is retained, including extras, reimbursements and unverified entries; original date and amount are retained, derived fields are additional; local date is a typed Excel date. Absent flags remain blank. No receipt content or URLs. CSV formula-like strings are escaped; XLSX values are typed strings and numbers, never user-authored formulas. The file is unencrypted; explicit user action is required.
+
+The shared finance domain defines reporting classes, lens and totals. Signed net expense and cash flow are additive; reportable expense is clamped per grouping and can be non-additive. Current budget limits and recurring names are context only, not historical truth. Monthly averages exclude partial months and pre-observed history. No account/merchant inference, automatic uploads, changes to ledger, or AI calls.
+
+Generation limits: 15,000 transactions, 8 MiB final file, 100-year range and bounded text before workbook serialization. ExcelJS is already a dependency and is loaded on demand. On Android a narrowly scoped Capacitor plugin uses ACTION_CREATE_DOCUMENT; only user-selected content URI writes, validated filename/MIME and bounded base64 payload. Cancellation does not dispatch a write; a failed provider write can leave an incomplete document and is reported as such. Browser uses the existing blob download helper; dispatch is not confirmation of save. No storage permission or temporary app-owned file. Direct native share, persistent export preferences, embedded charts, historical budget snapshots and selectable individual sheets are follow-up scope.
+
+Validation: unit cases for scope, refunds, RAW independence, CSV injection, XLSX round trip and UI entry. Required remote selector gates plus real device save/open/cancel (especially API 28/29), narrow viewport and memory observations before release. No claim of device compatibility until evidence exists.
