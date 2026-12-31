@@ -8,6 +8,7 @@ interface FinancialFilePlugin {
 const FinancialFile = registerPlugin<FinancialFilePlugin>('FinancialFile');
 
 export async function saveFinancialFile(blob: Blob, filename: string, mimeType: string): Promise<'saved' | 'cancelled' | 'download-started'> {
+  if (blob.size === 0) throw new Error('The generated file is empty.');
   if (blob.size > MAX_EXPORT_BYTES) throw new Error('The file is too large.');
   if (!Capacitor.isNativePlatform()) {
     downloadBlob(blob, filename);
